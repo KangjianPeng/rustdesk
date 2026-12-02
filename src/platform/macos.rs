@@ -1985,6 +1985,35 @@ pub fn handle_application_should_open_untitled_file() {
     }
 }
 
+// These C symbols are called by the RustDesk Tao fork's macOS delegate.
+#[no_mangle]
+extern "C" fn handle_open_urls(_: &objc::runtime::Object, _: objc::runtime::Sel, _: id, urls: id) {
+    use cocoa::foundation::{NSArray, NSURL};
+    use std::ffi::CStr;
+
+    unsafe {
+        for i in 0..urls.count() {
+            let url = urls.objectAtIndex(i).absoluteString().UTF8String();
+            if url.is_null() {
+                continue;
+            }
+            let url = CStr::from_ptr(url).to_string_lossy().into_owned();
+            std::thread::spawn(move || crate::handle_url_scheme(url));
+        }
+    }
+}
+
+#[no_mangle]
+extern "C" fn service_should_handle_reopen(
+    _: &objc::runtime::Object,
+    _: objc::runtime::Sel,
+    _: id,
+    _: BOOL,
+) -> BOOL {
+    std::thread::spawn(|| crate::handle_url_scheme(String::new()));
+    NO
+}
+
 /// Get all resolutions of the display. The resolutions are:
 /// 1. Sorted by width and height in descending order, with duplicates removed.
 /// 2. Filtered out if the width is less than 800 (800x600) if there are too many (e.g., >15).
