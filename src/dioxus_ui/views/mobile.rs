@@ -1,5 +1,5 @@
 use super::super::prelude::*;
-use super::super::session::ChatMessage;
+use super::super::session::{ChatMessage, InputGeometry};
 use icons::{
     ArrowLeft, ChevronDown, ChevronUp, Ellipsis, Hand, Keyboard, MessageSquare, MousePointer2,
 };
@@ -760,16 +760,13 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool) -> Element {
     let state = use_context::<super::super::state::AppState>();
     let session = state.session;
     let ui_state = state.ui_state;
-    let status = ui_state.read().clone();
-    let mouse_down_state = status.clone();
-    let mouse_up_state = status.clone();
-    let mouse_move_state = status.clone();
-    let context_mouse_down_state = status.clone();
-    let context_mouse_up_state = status.clone();
-    let touch_start_state = status.clone();
-    let touch_move_state = status.clone();
-    let touch_end_state = status.clone();
-    let touch_cancel_state = status.clone();
+    let (geometry, frame_data_uri) = {
+        let status = ui_state.read();
+        (
+            InputGeometry::from_state(&status),
+            status.frame_data_uri.clone(),
+        )
+    };
     let gesture = use_hook(|| Rc::new(Cell::new(MobileTouchGesture::Idle)));
     let scroll_center = use_hook(|| Rc::new(Cell::new(None::<(f64, f64)>)));
     let touch_start = use_hook(|| Rc::new(Cell::new(None::<(f64, f64)>)));
@@ -790,7 +787,7 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool) -> Element {
     let touch_end_time = gesture_started.clone();
     let touch_cancel_time = gesture_started.clone();
 
-    if status.frame_data_uri.is_empty() {
+    if frame_data_uri.is_empty() {
         return rsx! {
             div { class: "flex h-full flex-col items-center justify-center gap-2 text-sm text-muted-foreground",
                 span { class: "h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" }
@@ -802,9 +799,9 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool) -> Element {
     rsx! {
         img {
             class: "m-auto block h-auto max-h-full w-auto max-w-full bg-[#090a0b] object-contain [touch-action:none] [user-select:none]",
-            src: "{status.frame_data_uri}",
-            width: "{status.width}",
-            height: "{status.height}",
+            src: "{frame_data_uri}",
+            width: "{geometry.width}",
+            height: "{geometry.height}",
             alt: "Remote desktop",
             tabindex: "0",
             onmounted: move |event| async move {
@@ -825,9 +822,9 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool) -> Element {
                     });
                 }
             },
-            onmousedown: move |event| if let Some(active) = session.read().as_ref() { if mobile_session_can_control(active) { send_mouse_event(&event.data, 1, active, &mouse_down_state); } },
-            onmouseup: move |event| if let Some(active) = session.read().as_ref() { send_mouse_event(&event.data, 2, active, &mouse_up_state); },
-            onmousemove: move |event| if let Some(active) = session.read().as_ref() { if mobile_session_can_control(active) { send_mouse_event(&event.data, 0, active, &mouse_move_state); } },
+            onmousedown: move |event| if let Some(active) = session.read().as_ref() { if mobile_session_can_control(active) { send_mouse_event(&event.data, 1, active, geometry); } },
+            onmouseup: move |event| if let Some(active) = session.read().as_ref() { send_mouse_event(&event.data, 2, active, geometry); },
+            onmousemove: move |event| if let Some(active) = session.read().as_ref() { if mobile_session_can_control(active) { send_mouse_event(&event.data, 0, active, geometry); } },
             onwheel: move |event| {
                 event.prevent_default();
                 if let Some(active) = session.read().as_ref() { if mobile_session_can_control(active) { send_wheel_event(&event.data, active); } }
@@ -844,8 +841,8 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool) -> Element {
                 event.prevent_default();
                 if let Some(active) = session.read().as_ref() {
                     if mobile_session_can_control(active) {
-                        send_mouse_event(&event.data, 1, active, &context_mouse_down_state);
-                        send_mouse_event(&event.data, 2, active, &context_mouse_up_state);
+                        send_mouse_event(&event.data, 1, active, geometry);
+                        send_mouse_event(&event.data, 2, active, geometry);
                     }
                 }
             },
@@ -856,7 +853,7 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool) -> Element {
                     let previous = touch_start_gesture.get();
                     if matches!(previous, MobileTouchGesture::MouseMove | MobileTouchGesture::AndroidHold) {
                         if let Some(active) = session.read().as_ref() {
-                            send_touch_mouse_event(data, 1, 2, active, &touch_start_state);
+                            send_touch_mouse_event(data, 1, 2, active, geometry);
                         }
                     }
                     if data.touches().len() == 2
@@ -876,7 +873,7 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool) -> Element {
                     if !mobile_session_can_control(active) { return; }
                     if peer_is_android {
                         touch_start_gesture.set(MobileTouchGesture::AndroidHold);
-                        send_touch_mouse_event(data, 1, 1, active, &touch_start_state);
+                        send_touch_mouse_event(data, 1, 1, active, geometry);
                     } else {
                         touch_start_gesture.set(MobileTouchGesture::MouseTap);
                         touch_start_origin.set(touch_client_point(data));
@@ -902,7 +899,7 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool) -> Element {
                     if touch_move_gesture.get() != MobileTouchGesture::Scroll {
                         if matches!(touch_move_gesture.get(), MobileTouchGesture::MouseMove | MobileTouchGesture::AndroidHold) {
                             if let Some(active) = session.read().as_ref() {
-                                    send_touch_mouse_event(data, 1, 2, active, &touch_move_state);
+                                    send_touch_mouse_event(data, 1, 2, active, geometry);
                             }
                         }
                         touch_move_gesture.set(if data.touches().len() == 2 {
@@ -930,7 +927,7 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool) -> Element {
                     MobileTouchGesture::AndroidHold => {
                         if let Some(active) = session.read().as_ref() {
                             if mobile_session_can_control(active) {
-                                send_touch_mouse_event(data, 1, 0, active, &touch_move_state);
+                                send_touch_mouse_event(data, 1, 0, active, geometry);
                             }
                         }
                     }
@@ -945,9 +942,9 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool) -> Element {
                             if let Some(active) = session.read().as_ref() {
                                 if mobile_session_can_control(active) {
                                     if start_drag {
-                                        send_touch_mouse_event(data, 1, 1, active, &touch_move_state);
+                                        send_touch_mouse_event(data, 1, 1, active, geometry);
                                     }
-                                    send_touch_mouse_event(data, 1, 0, active, &touch_move_state);
+                                    send_touch_mouse_event(data, 1, 0, active, geometry);
                                 }
                             }
                         }
@@ -975,24 +972,24 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool) -> Element {
                                 // A tap may start outside the image's rendered origin. Send a
                                 // coordinate-only move before the click so the remote cursor is
                                 // positioned at the touch location in both modes.
-                                send_touch_mouse_event(data, 0, 0, active, &touch_end_state);
+                                send_touch_mouse_event(data, 0, 0, active, geometry);
                                 let held = touch_end_time.get().is_some_and(|started| started.elapsed() >= Duration::from_millis(500));
                                 let button = if held { 2 } else { 1 };
-                                send_touch_mouse_event(data, button, 1, active, &touch_end_state);
-                                send_touch_mouse_event(data, button, 2, active, &touch_end_state);
+                                send_touch_mouse_event(data, button, 1, active, geometry);
+                                send_touch_mouse_event(data, button, 2, active, geometry);
                             }
                         },
                         MobileTouchGesture::MouseMove => if let Some(active) = session.read().as_ref() {
-                            send_touch_mouse_event(data, 1, 2, active, &touch_end_state);
+                            send_touch_mouse_event(data, 1, 2, active, geometry);
                         },
                         MobileTouchGesture::AndroidHold => if let Some(active) = session.read().as_ref() {
-                            send_touch_mouse_event(data, 1, 2, active, &touch_end_state);
+                            send_touch_mouse_event(data, 1, 2, active, geometry);
                         },
                         MobileTouchGesture::TwoFingerTap if !touch_mode && !peer_is_android => if let Some(active) = session.read().as_ref() {
                             if mobile_session_can_control(active) {
-                                send_touch_mouse_event(data, 0, 0, active, &touch_end_state);
-                                send_touch_mouse_event(data, 2, 1, active, &touch_end_state);
-                                send_touch_mouse_event(data, 2, 2, active, &touch_end_state);
+                                send_touch_mouse_event(data, 0, 0, active, geometry);
+                                send_touch_mouse_event(data, 2, 1, active, geometry);
+                                send_touch_mouse_event(data, 2, 2, active, geometry);
                             }
                         },
                         _ => {}
@@ -1013,10 +1010,10 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool) -> Element {
                 if let Some(active) = session.read().as_ref() {
                     match touch_cancel_gesture.get() {
                         MobileTouchGesture::MouseMove => {
-                            send_touch_mouse_event(&event.data, 1, 2, active, &touch_cancel_state);
+                            send_touch_mouse_event(&event.data, 1, 2, active, geometry);
                         }
                         MobileTouchGesture::AndroidHold => {
-                            send_touch_mouse_event(&event.data, 1, 2, active, &touch_cancel_state);
+                            send_touch_mouse_event(&event.data, 1, 2, active, geometry);
                         }
                         _ => {}
                     }

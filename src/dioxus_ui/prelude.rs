@@ -12,9 +12,11 @@ pub(super) use hbb_common::{
     log,
     rendezvous_proto::ConnType,
 };
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub(super) use icons::CircleHelp;
 pub(super) use icons::{
-    ArrowRight, BookUser, CircleHelp, Copy, Cpu, History, House, Info, Monitor, Network, Printer,
-    Radar, RefreshCw, Settings, Shield, Star, User, Users, X,
+    ArrowRight, BookUser, Copy, Cpu, History, House, Info, Monitor, Network, Printer, Radar,
+    RefreshCw, Settings, Shield, Star, User, Users, X,
 };
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub(super) use icons::{Ellipsis, Frown, LayoutGrid, List, Minus, Rows3, Search, Square, StarOff};

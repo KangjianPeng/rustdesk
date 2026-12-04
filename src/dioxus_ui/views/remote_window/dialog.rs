@@ -10,10 +10,20 @@ pub(super) fn SessionDialog() -> Element {
     let mut code = state.two_factor_code;
     let mut remember = state.remember_password;
     let authenticating = status.password_required || status.two_factor_required;
+    let waiting = !authenticating && !status.retry_available && status.status != "Connection error";
+    let title = if status.password_required {
+        "Password Required"
+    } else if status.two_factor_required {
+        "Two-factor code"
+    } else if status.status.is_empty() {
+        "Connecting"
+    } else {
+        &status.status
+    };
     rsx! {
-        div { class: "fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4",
+        div { class: "fixed inset-0 z-50 flex overflow-y-auto overscroll-contain bg-black/50 p-4",
             form {
-                class: "flex max-h-full w-full max-w-[420px] flex-col gap-4 overflow-auto rounded-xl border bg-card p-6 text-sm text-card-foreground shadow-lg",
+                class: "m-auto flex w-full max-w-sm shrink-0 flex-col gap-3 rounded-lg border bg-card p-4 text-sm text-card-foreground shadow-lg",
                 role: "dialog", aria_modal: "true", aria_label: tr("Remote connection"),
                 onsubmit: move |event| {
                     event.prevent_default();
@@ -32,7 +42,12 @@ pub(super) fn SessionDialog() -> Element {
                         });
                     }
                 },
-                h2 { class: "text-lg font-medium", if status.password_required { {tr("Password Required")} } else if status.two_factor_required { {tr("Two-factor code")} } else { {tr(&status.status)} } }
+                h2 { class: "flex items-center gap-2 text-base font-semibold",
+                    if waiting {
+                        span { class: "size-5 shrink-0 animate-spin rounded-full border-2 border-primary border-t-transparent", aria_hidden: "true" }
+                    }
+                    span { {tr(title)} }
+                }
                 if !status.message.is_empty() { p { class: "text-muted-foreground [overflow-wrap:anywhere]", {tr(&status.message)} } }
                 if status.password_required {
                     Input {
@@ -51,21 +66,19 @@ pub(super) fn SessionDialog() -> Element {
                         placeholder: "Two-factor code", value: code(),
                         oninput: move |event: FormEvent| code.set(event.value()),
                     }
-                } else if !status.retry_available && status.status != "Connection error" {
-                    span { class: "mx-auto h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent" }
                 }
-                div { class: "flex justify-end gap-2",
-                    Button { button_type: "button",
-                        variant: ButtonVariant::Ghost,
+                div { class: "flex flex-wrap justify-end gap-2",
+                    Button { button_type: "button", size: ButtonSize::Sm,
+                        variant: ButtonVariant::Outline,
                         onclick: move |_| super::close_remote(session),
                         {tr("Cancel")}
                     }
                     if authenticating {
-                        Button { button_type: "submit",
+                        Button { button_type: "submit", size: ButtonSize::Sm,
                             if status.two_factor_required { {tr("Verify")} } else { {tr("OK")} }
                         }
                     } else if status.retry_available {
-                        Button { button_type: "button",
+                        Button { button_type: "button", size: ButtonSize::Sm,
                             onclick: move |_| {
                                 update_ui_state(ui_state, |state| {
                                     *state = DioxusUiState { status: "Connecting".to_owned(), ..Default::default() };
@@ -75,7 +88,7 @@ pub(super) fn SessionDialog() -> Element {
                             {tr("Retry")}
                         }
                     } else if status.status == "Connection error" {
-                        Button { button_type: "button",
+                        Button { button_type: "button", size: ButtonSize::Sm,
                             onclick: move |_| super::close_remote(session),
                             {tr("OK")}
                         }

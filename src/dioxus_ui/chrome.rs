@@ -1,4 +1,8 @@
 use super::prelude::*;
+use dioxus::desktop::{
+    tao::event::{Event, WindowEvent},
+    use_window, use_wry_event_handler,
+};
 
 #[component]
 pub(crate) fn AppChrome(
@@ -6,6 +10,30 @@ pub(crate) fn AppChrome(
     logo: String,
     mut settings_tab: Signal<Option<String>>,
 ) -> Element {
+    let window = use_window();
+    let mut maximized = use_signal(|| window.is_maximized());
+    use_wry_event_handler(move |event, _| {
+        if let Event::WindowEvent {
+            window_id,
+            event: WindowEvent::Resized(_),
+            ..
+        } = event
+        {
+            if *window_id == window.id() {
+                let resized_to_maximized = window.is_maximized();
+                if resized_to_maximized != *maximized.peek() {
+                    maximized.set(resized_to_maximized);
+                }
+            }
+        }
+    });
+    #[cfg(target_os = "linux")]
+    let resize_frame = (!maximized()).then(|| rsx! { ResizeFrame {} });
+    #[cfg(not(target_os = "linux"))]
+    let resize_frame: Option<Element> = None;
+
+    let maximize_label = tr(if maximized() { "Restore" } else { "Maximize" });
+    let settings_active = active_page.read().starts_with("settings:");
     let open_settings = EventHandler::new(move |_: dioxus::prelude::MouseEvent| {
         let page = if active_page.peek().starts_with("settings:") {
             active_page.peek().clone()
@@ -19,107 +47,131 @@ pub(crate) fn AppChrome(
         active_page.set(page);
     });
     rsx! {
-        div { class: "box-border flex h-8 shrink-0 items-center border-0 border-b border-solid border-border bg-card select-none",
-            div { class: "flex h-8 min-w-0 flex-1 items-center",
-                div {
-                    class: "box-border flex h-8 w-[31px] shrink-0 items-center pl-[5px] pr-2.5 cursor-grab active:cursor-grabbing",
-                    onmousedown: move |_| {
-                        dioxus::desktop::window().drag();
+        header { class: "app-titlebar",
+            {resize_frame}
+            div { class: "app-brand",
+                onmousedown: move |_| dioxus::desktop::window().drag(),
+                img { src: "{logo}", alt: "", width: "21", height: "21", draggable: "false" }
+                span { "RustDesk" }
+            }
+            nav { class: "app-title-tabs",
+                button {
+                    class: "app-title-tab",
+                    r#type: "button",
+                    aria_label: tr("Home tab"),
+                    aria_current: (active_page() == "home").then_some("page"),
+                    onclick: move |_| {
+                        if active_page.peek().starts_with("settings:") {
+                            settings_tab.set(Some(active_page.peek().clone()));
+                        }
+                        active_page.set("home".to_owned());
                     },
-                    img {
-                        class: "block h-4 w-4 shrink-0",
-                        src: "{logo}",
-                        alt: "RustDesk",
-                    }
+                    House {}
+                    span { {tr("Home")} }
                 }
-                div { class: "flex h-8 self-stretch items-stretch",
-                    Button {
-                        css_class: if active_page() == "home" { "flex h-8 min-w-[86px] items-center gap-1.5 border-0 bg-accent px-3 text-xs text-foreground" } else { "flex h-8 min-w-[86px] items-center gap-1.5 border-0 bg-transparent px-3 text-xs text-muted-foreground hover:bg-accent hover:text-foreground" },
-                        variant: ButtonVariant::Ghost,
-                        size: ButtonSize::Sm,
-                        aria_label: "Home tab",
-                        onclick: move |_| {
-                            if active_page.peek().starts_with("settings:") {
-                                settings_tab.set(Some(active_page.peek().clone()));
-                            }
-                            active_page.set("home".to_owned());
-                        },
-                        House { class: "block h-4 w-4 shrink-0 text-primary [&_svg]:block [&_svg]:size-full" }
-                        span { {tr("Home")} }
-                    }
-                    if active_page().starts_with("settings:") || settings_tab().is_some() {
-                        div { class: if active_page().starts_with("settings:") { "flex h-8 items-center bg-accent text-foreground" } else { "flex h-8 items-center bg-transparent text-muted-foreground" },
-                            Button {
-                                css_class: "h-8 min-w-[86px] bg-transparent px-3 text-xs gap-1.5 hover:bg-accent",
-                                variant: ButtonVariant::Ghost,
-                                size: ButtonSize::Sm,
-                                aria_label: "Settings tab",
-                                onclick: move |event| open_settings.call(event),
-                                Settings { class: "block h-4 w-4 shrink-0 text-primary [&_svg]:block [&_svg]:size-full" }
-                                span { {tr("Settings")} }
-                            }
-                            Button {
-                                css_class: "mr-1 h-6 w-6 bg-transparent p-0 text-muted-foreground hover:bg-accent",
-                                variant: ButtonVariant::Ghost,
-                                size: ButtonSize::IconSm,
-                                aria_label: "Close Settings tab",
-                                onclick: move |_| {
-                                    settings_tab.set(None);
-                                    if active_page.peek().starts_with("settings:") {
-                                        active_page.set("home".to_owned());
-                                    }
-                                },
-                                X { class: "block h-4 w-4 shrink-0 [&_svg]:block [&_svg]:size-full" }
-                            }
+                if settings_active || settings_tab().is_some() {
+                    div { class: "app-title-tab-group",
+                        button {
+                            class: "app-title-tab",
+                            r#type: "button",
+                            aria_label: tr("Settings tab"),
+                            aria_current: settings_active.then_some("page"),
+                            onclick: move |event| open_settings.call(event),
+                            Settings {}
+                            span { {tr("Settings")} }
+                        }
+                        button {
+                            class: "app-title-tab-close",
+                            r#type: "button",
+                            title: tr("Close Settings tab"),
+                            aria_label: tr("Close Settings tab"),
+                            onclick: move |_| {
+                                settings_tab.set(None);
+                                if active_page.peek().starts_with("settings:") {
+                                    active_page.set("home".to_owned());
+                                }
+                            },
+                            X {}
                         }
                     }
                 }
-                div {
-                    class: "h-8 min-w-6 flex-1 cursor-grab active:cursor-grabbing",
-                    onmousedown: move |_| {
-                        dioxus::desktop::window().drag();
-                    },
+            }
+            div { class: "app-titlebar-space",
+                onmousedown: move |_| dioxus::desktop::window().drag(),
+            }
+            button {
+                class: "app-window-button",
+                r#type: "button",
+                title: tr("Settings"),
+                aria_label: tr("Settings"),
+                onclick: move |event| open_settings.call(event),
+                Settings {}
+            }
+            div { class: "app-window-controls",
+                button {
+                    class: "app-window-button",
+                    r#type: "button",
+                    title: tr("Minimize"),
+                    aria_label: tr("Minimize"),
+                    onclick: move |_| dioxus::desktop::window().set_minimized(true),
+                    Minus {}
+                }
+                button {
+                    class: "app-window-button",
+                    r#type: "button",
+                    title: "{maximize_label}",
+                    aria_label: "{maximize_label}",
+                    onclick: move |_| dioxus::desktop::window().toggle_maximized(),
+                    if maximized() { Copy {} } else { Square {} }
+                }
+                button {
+                    class: "app-window-button app-window-close",
+                    r#type: "button",
+                    title: tr("Close"),
+                    aria_label: tr("Close"),
+                    onclick: move |_| dioxus::desktop::window().close(),
+                    X {}
                 }
             }
-            Button {
-                css_class: "h-8 w-8 bg-transparent p-0 text-muted-foreground hover:bg-accent hover:text-foreground",
-                title: "Settings",
-                aria_label: "Settings",
-                variant: ButtonVariant::Ghost,
-                size: ButtonSize::IconSm,
-                onclick: move |event| open_settings.call(event),
-                icons::Menu { class: "block h-4 w-4 shrink-0 [&_svg]:block [&_svg]:size-full" }
-            }
-            Button {
-                css_class: "h-8 w-8 bg-transparent p-0 text-muted-foreground hover:bg-accent hover:text-foreground",
-                title: "Minimize",
-                aria_label: "Minimize",
-                variant: ButtonVariant::Ghost,
-                size: ButtonSize::IconSm,
-                onclick: move |_| {
-                    dioxus::desktop::window().set_minimized(true);
-                },
-                Minus { class: "block h-4 w-4 shrink-0 [&_svg]:block [&_svg]:size-full" }
-            }
-            Button {
-                css_class: "h-8 w-8 bg-transparent p-0 text-muted-foreground hover:bg-accent hover:text-foreground",
-                title: "Maximize",
-                aria_label: "Maximize",
-                variant: ButtonVariant::Ghost,
-                size: ButtonSize::IconSm,
-                onclick: move |_| {
-                    dioxus::desktop::window().toggle_maximized();
-                },
-                Square { class: "block h-4 w-4 shrink-0 [&_svg]:block [&_svg]:size-full" }
-            }
-            Button {
-                css_class: "h-8 w-8 bg-transparent p-0 text-muted-foreground hover:bg-destructive hover:text-white",
-                title: "Close",
-                aria_label: "Close",
-                variant: ButtonVariant::Ghost,
-                size: ButtonSize::IconSm,
-                onclick: move |_| dioxus::desktop::window().close(),
-                X { class: "block h-4 w-4 shrink-0 [&_svg]:block [&_svg]:size-full" }
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[component]
+fn ResizeFrame() -> Element {
+    use dioxus::{desktop::tao::window::ResizeDirection, html::input_data::MouseButton};
+
+    let edges = [
+        ("nw", ResizeDirection::NorthWest),
+        ("n", ResizeDirection::North),
+        ("ne", ResizeDirection::NorthEast),
+        ("w", ResizeDirection::West),
+        ("e", ResizeDirection::East),
+        ("sw", ResizeDirection::SouthWest),
+        ("s", ResizeDirection::South),
+        ("se", ResizeDirection::SouthEast),
+    ];
+    rsx! {
+        div { class: "app-resize-frame", aria_hidden: "true",
+            for (edge, direction) in edges {
+                div {
+                    key: "{edge}",
+                    style: "grid-area: {edge}; cursor: {edge}-resize;",
+                    onmousedown: move |event| {
+                        let window = dioxus::desktop::window();
+                        if event.trigger_button() != Some(MouseButton::Primary)
+                            || window.is_maximized()
+                            || window.fullscreen().is_some()
+                        {
+                            return;
+                        }
+                        event.prevent_default();
+                        if let Err(error) = window.drag_resize_window(direction) {
+                            log::warn!("Failed to resize the main window: {error}");
+                        }
+                    },
+                }
             }
         }
     }

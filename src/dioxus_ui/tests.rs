@@ -1,5 +1,5 @@
 use super::prelude::*;
-use super::session::{encode_frame, remote_point};
+use super::session::{encode_frame, InputGeometry};
 
 #[test]
 fn encode_frame_rejects_truncated_input() {
@@ -23,8 +23,9 @@ fn remote_point_scales_to_the_remote_frame() {
         viewport_height: 540.0,
         ..Default::default()
     };
-    assert_eq!(remote_point(480.0, 270.0, &state), (960, 540));
-    assert_eq!(remote_point(2_000.0, 600.0, &state), (1_919, 1_079));
+    let geometry = InputGeometry::from_state(&state);
+    assert_eq!(geometry.remote_point(480.0, 270.0), (960, 540));
+    assert_eq!(geometry.remote_point(2_000.0, 600.0), (1_919, 1_079));
 }
 
 #[test]

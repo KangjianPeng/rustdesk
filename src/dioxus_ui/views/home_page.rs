@@ -8,8 +8,7 @@ pub(super) fn HomePage() -> Element {
     let mut suggestions_open = use_signal(|| false);
     let mut peer_menu = use_signal(String::new);
     rsx! {
-        document::Stylesheet { href: asset!("/assets/desktop-home.css") }
-        div { class: "desktop-home flex min-h-0 min-w-0 flex-1",
+        div { class: "flex min-h-0 min-w-0 flex-1",
             onmousedown: move |_| {
                 suggestions_open.set(false);
                 peer_menu.set(String::new());

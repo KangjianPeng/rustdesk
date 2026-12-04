@@ -105,7 +105,9 @@ fn Root() -> Element {
     }
     rsx! {
         document::Title { "{title}" }
-        document::Stylesheet { href: asset!("/assets/tailwind.css") }
+        if cfg!(any(target_os = "android", target_os = "ios")) {
+            document::Stylesheet { href: asset!("/assets/tailwind.css") }
+        }
         super::views::Home {}
     }
 }

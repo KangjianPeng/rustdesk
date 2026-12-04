@@ -20,8 +20,8 @@ pub(crate) use frame::encode_frame;
 use frame::frame_worker;
 pub(in crate::dioxus_ui) use frame::FramePacket;
 use frame::FramePipeline;
-#[cfg(test)]
-pub(crate) use input::remote_point;
+#[cfg(any(test, target_os = "android", target_os = "ios"))]
+pub(in crate::dioxus_ui) use input::InputGeometry;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 pub(super) use input::{
     send_keyboard_event, send_mouse_event, send_touch_mouse_event, send_wheel_event,
@@ -160,6 +160,7 @@ impl InvokeUiSession for DioxusHandler {
     fn switch_display(&self, display: &SwitchDisplay) {
         self.update(|state| {
             state.current_display = display.display;
+            // The local viewport may not resize when the remote display changes.
             state.width = display.width;
             state.height = display.height;
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -174,11 +175,6 @@ impl InvokeUiSession for DioxusHandler {
                     info.cursor_embedded = display.cursor_embedded;
                     info.original_resolution = display.original_resolution.clone();
                 }
-            }
-            #[cfg(any(test, target_os = "android", target_os = "ios"))]
-            {
-                state.viewport_width = 0.0;
-                state.viewport_height = 0.0;
             }
         });
     }
@@ -207,9 +203,10 @@ impl InvokeUiSession for DioxusHandler {
             crate::keyboard::client::start_grab_loop();
         }
         self.update(|state| {
-            state.status = "Connected".to_owned();
+            let tunnel = conn_type == ConnType::PORT_FORWARD;
+            state.status = if tunnel { "Listening ..." } else { "Connected" }.to_owned();
             state.message.clear();
-            state.connected = true;
+            state.connected = !tunnel;
             state.retry_available = false;
             state.password_required = false;
             state.two_factor_required = false;
@@ -386,6 +383,11 @@ impl InvokeUiSession for DioxusHandler {
 
     fn msgbox(&self, msgtype: &str, title: &str, text: &str, _link: &str, retry: bool) {
         self.update(|state| {
+            if msgtype == "port-forward-listening" {
+                state.status = title.to_owned();
+                state.message = text.to_owned();
+                return;
+            }
             state.message = if text.is_empty() {
                 title.to_owned()
             } else {
@@ -479,6 +481,11 @@ pub(super) fn new_session(
         Some("--rdp") => ConnType::RDP,
         _ => ConnType::DEFAULT_CONN,
     };
+    let args = if conn_type == ConnType::PORT_FORWARD {
+        args.into_iter().skip(1).collect()
+    } else {
+        args
+    };
     let session = Session {
         password,
         args,
@@ -542,6 +549,32 @@ pub(super) fn start_session(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn switching_same_size_displays_preserves_mobile_input_scaling() {
+        let dom = VirtualDom::new(|| rsx! { div {} });
+        let state = dom.in_scope(ScopeId::ROOT, || {
+            SyncSignal::new_maybe_sync(DioxusUiState {
+                width: 1_920,
+                height: 1_080,
+                viewport_width: 480.0,
+                viewport_height: 270.0,
+                ..Default::default()
+            })
+        });
+        let handler = DioxusHandler {
+            state: Some(state),
+            ..Default::default()
+        };
+        handler.switch_display(&SwitchDisplay {
+            display: 1,
+            width: 1_920,
+            height: 1_080,
+            ..Default::default()
+        });
+        let geometry = InputGeometry::from_state(&state.peek());
+        assert_eq!(geometry.remote_point(240.0, 135.0), (960, 540));
+    }
 
     #[test]
     fn session_callbacks_after_window_close_do_not_panic() {

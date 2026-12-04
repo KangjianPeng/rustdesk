@@ -142,19 +142,18 @@ pub(super) fn PeerBrowser(peer_menu: Signal<String>) -> Element {
 fn PeerTabButton(tab: &'static str, title: &'static str, icon: UiIconName) -> Element {
     let state = use_context::<super::super::state::AppState>();
     let mut peer_tab = state.peer_tab;
+    let selected = peer_tab() == tab;
     rsx! {
-        Button {
-            css_class: if peer_tab() == tab {
-                "home-peer-tab-active"
-            } else {
-                "text-muted-foreground"
-            },
-            title,
-            aria_label: title,
-            variant: ButtonVariant::Ghost,
-            size: ButtonSize::IconSm,
-            onclick: move |_| peer_tab.set(tab.to_owned()),
-            UiIcon { icon }
+        div { class: if selected { "contents home-peer-tab-active" } else { "contents" },
+            Button {
+                css_class: (!selected).then_some("text-muted-foreground".to_owned()),
+                title,
+                aria_label: title,
+                variant: ButtonVariant::Ghost,
+                size: ButtonSize::IconSm,
+                onclick: move |_| peer_tab.set(tab.to_owned()),
+                UiIcon { icon }
+            }
         }
     }
 }

@@ -236,6 +236,7 @@ pub(crate) fn Home() -> Element {
                 div { class: if active_page().starts_with("settings:") { "hidden" } else { "flex min-h-0 flex-1" },
                     super::home_page::HomePage {}
                 }
+                super::connection_panel::ConnectionErrorDialog { session, ui_state }
             }
         }
     };

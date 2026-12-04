@@ -39,6 +39,16 @@ pub(super) fn launch(app: fn() -> Element, args: Vec<String>, title: String) {
     let config = Config::new()
         .with_window(window)
         .with_custom_protocol("rustdesk", |_, request| serve_session(request));
+    let config = if manager {
+        config
+    } else {
+        // Load the desktop theme before the WebView paints its first frame.
+        config.with_custom_head(format!(
+            r#"<meta name="color-scheme" content="light dark"><link rel="stylesheet" href="{}"><link rel="stylesheet" href="{}">"#,
+            asset!("/assets/tailwind.css"),
+            asset!("/assets/desktop.css"),
+        ))
+    };
     #[cfg(target_os = "linux")]
     // Dioxus's fallback mutates GDK_BACKEND after GTK starts; child windows then
     // switch to X11, breaking the native video/WebView composition on Wayland.

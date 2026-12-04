@@ -31,33 +31,60 @@ fn held_button_mask(buttons: dioxus::html::input_data::MouseButtonSet) -> i32 {
     mask
 }
 
-pub(crate) fn remote_point(x: f64, y: f64, state: &DioxusUiState) -> (i32, i32) {
-    let scale_x = if state.viewport_width > 1.0 && state.width > 0 {
-        state.width as f64 / state.viewport_width
-    } else {
-        1.0
-    };
-    let scale_y = if state.viewport_height > 1.0 && state.height > 0 {
-        state.height as f64 / state.viewport_height
-    } else {
-        1.0
-    };
-    let x = (x * scale_x).round();
-    let y = (y * scale_y).round();
-    let max_x = state.width.saturating_sub(1).max(0) as f64;
-    let max_y = state.height.saturating_sub(1).max(0) as f64;
-    (x.clamp(0.0, max_x) as i32, y.clamp(0.0, max_y) as i32)
+#[derive(Clone, Copy)]
+pub(in crate::dioxus_ui) struct InputGeometry {
+    pub(in crate::dioxus_ui) width: i32,
+    pub(in crate::dioxus_ui) height: i32,
+    viewport_width: f64,
+    viewport_height: f64,
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    viewport_left: f64,
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    viewport_top: f64,
+}
+
+impl InputGeometry {
+    pub(in crate::dioxus_ui) fn from_state(state: &DioxusUiState) -> Self {
+        Self {
+            width: state.width,
+            height: state.height,
+            viewport_width: state.viewport_width,
+            viewport_height: state.viewport_height,
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            viewport_left: state.viewport_left,
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            viewport_top: state.viewport_top,
+        }
+    }
+
+    pub(in crate::dioxus_ui) fn remote_point(self, x: f64, y: f64) -> (i32, i32) {
+        let scale_x = if self.viewport_width > 1.0 && self.width > 0 {
+            self.width as f64 / self.viewport_width
+        } else {
+            1.0
+        };
+        let scale_y = if self.viewport_height > 1.0 && self.height > 0 {
+            self.height as f64 / self.viewport_height
+        } else {
+            1.0
+        };
+        let x = (x * scale_x).round();
+        let y = (y * scale_y).round();
+        let max_x = self.width.saturating_sub(1).max(0) as f64;
+        let max_y = self.height.saturating_sub(1).max(0) as f64;
+        (x.clamp(0.0, max_x) as i32, y.clamp(0.0, max_y) as i32)
+    }
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
-pub(crate) fn send_mouse_event(
+pub(in crate::dioxus_ui) fn send_mouse_event(
     data: &MouseData,
     event_type: i32,
     session: &Session<DioxusHandler>,
-    state: &DioxusUiState,
+    geometry: InputGeometry,
 ) {
     let point = data.element_coordinates();
-    let (x, y) = remote_point(point.x, point.y, state);
+    let (x, y) = geometry.remote_point(point.x, point.y);
     let buttons = data
         .trigger_button()
         .map(mouse_button_mask)
@@ -75,29 +102,28 @@ pub(crate) fn send_mouse_event(
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
-fn touch_point(data: &TouchData, state: &DioxusUiState) -> Option<(i32, i32)> {
+fn touch_point(data: &TouchData, geometry: InputGeometry) -> Option<(i32, i32)> {
     let point = data
         .touches_changed()
         .into_iter()
         .next()
         .or_else(|| data.touches().into_iter().next())?;
     let client = point.client_coordinates();
-    Some(remote_point(
-        client.x - state.viewport_left,
-        client.y - state.viewport_top,
-        state,
+    Some(geometry.remote_point(
+        client.x - geometry.viewport_left,
+        client.y - geometry.viewport_top,
     ))
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
-pub(crate) fn send_touch_mouse_event(
+pub(in crate::dioxus_ui) fn send_touch_mouse_event(
     data: &TouchData,
     button: i32,
     event_type: i32,
     session: &Session<DioxusHandler>,
-    state: &DioxusUiState,
+    geometry: InputGeometry,
 ) {
-    let Some((x, y)) = touch_point(data, state) else {
+    let Some((x, y)) = touch_point(data, geometry) else {
         return;
     };
     let modifiers = data.modifiers();

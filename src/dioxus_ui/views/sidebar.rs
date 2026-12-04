@@ -12,10 +12,10 @@ pub(super) fn Sidebar() -> Element {
     let service_status = (state.service_status)();
 
     rsx! {
-        aside { class: if state.incoming_only { "home-sidebar home-sidebar-only flex flex-col overflow-y-auto" } else { "home-sidebar flex shrink-0 flex-col overflow-y-auto" },
+        aside { class: if state.incoming_only { "desktop-rail home-sidebar home-sidebar-only flex flex-col overflow-y-auto" } else { "desktop-rail home-sidebar flex shrink-0 flex-col overflow-y-auto" },
             div { class: "text-xs leading-relaxed text-muted-foreground",
                 if !state.outgoing_only {
-                    h2 { class: "home-sidebar-heading font-semibold text-foreground", {tr("Your Desktop")} }
+                    h2 { class: "desktop-rail-heading", {tr("Your Desktop")} }
                     p { {tr("Your desktop can be accessed with this ID and password.")} }
                 } else {
                     p { {tr("You can connect to other devices, but other devices cannot connect to this device.")} }
@@ -55,7 +55,7 @@ fn LocalDeviceCards() -> Element {
     let state = use_context::<super::super::state::AppState>();
     let mut active_page = state.active_page;
     rsx! {
-        Card { css_class: "home-device-card shrink-0",
+        Card { css_class: "shrink-0",
             div { class: "flex items-center justify-between text-sm text-muted-foreground",
                 span { "ID" }
                 Button {
@@ -74,7 +74,7 @@ fn LocalDeviceCards() -> Element {
                 }
             }
         }
-        Card { css_class: "home-device-card shrink-0",
+        Card { css_class: "shrink-0",
             span { class: "text-sm text-muted-foreground", {tr("One-time Password")} }
             div { class: "flex items-center gap-1",
                 code {
@@ -96,7 +96,7 @@ fn LocalDeviceCards() -> Element {
                             temporary_password.set(super::super::runtime::load_temporary_password().await);
                         });
                     },
-                    RefreshCw { class: "block h-[22px] w-[22px] shrink-0 [&_svg]:block [&_svg]:size-full" }
+                    RefreshCw { class: "block h-4 w-4 shrink-0 [&_svg]:block [&_svg]:size-full" }
                 }
                 Button {
                     title: "Change Password",
@@ -104,7 +104,7 @@ fn LocalDeviceCards() -> Element {
                     variant: ButtonVariant::Ghost,
                     size: ButtonSize::IconSm,
                     onclick: move |_| active_page.set("settings:security".to_owned()),
-                    icons::Pencil { class: "block h-[22px] w-[22px] [&_svg]:block [&_svg]:size-full" }
+                    icons::Pencil { class: "block h-4 w-4 shrink-0 [&_svg]:block [&_svg]:size-full" }
                 }
             }
         }
