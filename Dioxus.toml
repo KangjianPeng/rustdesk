@@ -11,6 +11,9 @@ category = "Utility"
 [web.app]
 title = "RustDesk"
 
+[macos.plist]
+NSCameraUsageDescription = "Capture video from the camera for the purpose of remote camera viewing."
+
 [android]
 min_sdk = 28
 compile_sdk = 35

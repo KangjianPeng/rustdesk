@@ -15,7 +15,7 @@ wayland = ["gstreamer", "gstreamer-app", "gstreamer-video", "dbus", "tracing", "
 # never link-time links it. RustDesk's Linux Wayland video path requires this backend and does not
 # fall back to PipeWire; the PipeWire module remains for portal input and restore-token handling.
 # This keeps link-time libdrm/seccomp/cap/EGL dependencies out of the Rust binary. The .so is pinned by
-# `DRMTAP_SHA` in build.py, which fetches that exact commit (libdrmtap v0.5.12). We deliberately do
+# `DRMTAP_SHA` in build.py, which fetches that exact commit (libdrmtap v0.6.1). We deliberately do
 # NOT depend on the `libdrmtap-sys` crate: its build.rs statically compiles the whole libdrmtap C tree
 # and a CAP_SYS_ADMIN helper and emits `-ldrm -lseccomp -lcap`, which would defeat the dlopen model.
 # Depends on `wayland`: the three drm modules live inside the `#[cfg(feature = "wayland")]` arm of
@@ -45,6 +45,7 @@ features = ["dxgi", "dxgi1_2", "dxgi1_5", "dxgi1_6", "d3d11", "winuser", "winerr
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block = "0.1"
+objc = "0.2"
 
 [target.'cfg(target_os = "android")'.dependencies]
 android_logger = "0.13"
@@ -77,5 +78,5 @@ zbus = { version = "3.15", optional = true }
 path = "../../third_party/hwcodec-vendor"
 optional = true
 
-[target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
+[target.'cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))'.dependencies]
 nokhwa = { git = "https://github.com/rustdesk-org/nokhwa.git", branch = "fix_from_raw_parts", features = ["input-native"] }

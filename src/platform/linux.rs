@@ -67,7 +67,11 @@ lazy_static::lazy_static! {
         let x11 = base::platform::linux::is_x11_or_headless();
         #[cfg(feature = "drm")]
         {
-            if x11 && !display_server_forced() && is_login_screen_wayland() {
+            if x11
+                && drm_capture_enabled()
+                && !display_server_forced()
+                && is_login_screen_wayland()
+            {
                 log::info!(
                     "drm: seat0 is a Wayland login screen that reads as x11 upstream; \
                      treating it as Wayland so the DRM path is not disabled at the one \
@@ -395,7 +399,7 @@ pub struct xcb_xfixes_get_cursor_image {
 pub fn is_login_screen_wayland() -> bool {
     let values = get_values_of_seat0_with_gdm_wayland(&[0, 2, 1]);
     #[cfg(feature = "drm")]
-    if is_wayland_tty_greeter(&values[0], &values[2]) {
+    if drm_capture_enabled() && is_wayland_tty_greeter(&values[0], &values[2]) {
         return true;
     }
     is_gdm_user(&values[1]) && get_display_server_of_session(&values[0]) == DISPLAY_SERVER_WAYLAND
@@ -500,6 +504,11 @@ mod tty_greeter_tests {
         assert!(dir_has_wayland_socket(&dir));
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// This fork requires DRM/KMS for Wayland video; the build feature controls availability.
+pub fn drm_capture_enabled() -> bool {
+    cfg!(feature = "drm")
 }
 
 /// An explicit `RUSTDESK_FORCED_DISPLAY_SERVER` is an operator override, and the root service
@@ -1313,11 +1322,12 @@ pub fn start_os_service() {
                 // A greeter neither recognizes (e.g. LightDM) never reaches this branch -- it takes
                 // the unprivileged else-branch below already. A genuine root graphical session (username=="root")
                 // has no lower uid to drop to, so it stays root. The whole branch is gated on the drm
-                // feature, so the drm-off build is upstream's single `start_server(None, ..)` line.
+                // feature and on allow-drm-capture; otherwise it is upstream's single
+                // `start_server(None, ..)` line.
                 #[cfg(not(feature = "drm"))]
                 start_server(None, &mut server);
                 #[cfg(feature = "drm")]
-                if desktop.username != "root" && !desktop.uid.is_empty() {
+                if drm_capture_enabled() && desktop.username != "root" && !desktop.uid.is_empty() {
                     start_server(Some(&desktop), &mut server);
                     // If dropping to the greeter uid did not produce a RUNNING server, fall back to a
                     // root --server so the login screen stays remotable instead of looping on a
@@ -1411,8 +1421,9 @@ pub fn get_active_userid_fresh() -> String {
     // A Wayland greeter owns seat0 while it is up and the DRM backend serves it, so a uid gate that
     // cannot see it rejects the greeter's own `--server`. `Desktop::refresh` reads it the same way.
     #[cfg(feature = "drm")]
-    return get_values_of_seat0_with_gdm_wayland(&[1])[0].clone();
-    #[cfg(not(feature = "drm"))]
+    if drm_capture_enabled() {
+        return get_values_of_seat0_with_gdm_wayland(&[1])[0].clone();
+    }
     get_values_of_seat0(&[1])[0].clone()
 }
 
@@ -2190,7 +2201,7 @@ DP-0 disconnected (normal left inverted right x axis y axis)
 }
 
 pub fn change_resolution_directly(name: &str, width: usize, height: usize) -> ResultType<()> {
-    Command::new("xrandr")
+    let child = Command::new("xrandr")
         .args(vec![
             "--output",
             name,
@@ -2198,6 +2209,7 @@ pub fn change_resolution_directly(name: &str, width: usize, height: usize) -> Re
             &format!("{}x{}", width, height),
         ])
         .spawn()?;
+    crate::server::CHILD_PROCESS.lock().unwrap().push(child);
     Ok(())
 }
 
@@ -2664,7 +2676,7 @@ mod desktop {
             self.username = seat0_values[2].clone();
             self.protocol = get_display_server_of_session(&self.sid).into();
             #[cfg(feature = "drm")]
-            {
+            if super::drm_capture_enabled() {
                 self.tty_greeter = super::is_tty_greeter_session(&self.sid);
                 if self.tty_greeter {
                     // `Type=tty` names no display server, and the fallback above read this
@@ -2691,7 +2703,9 @@ mod desktop {
                 // fully populated environment. This is for the display managers whose greeter user
                 // does match, and for greetd's Wayland greeters (`adopt_wayland_tty_greeter`).
                 #[cfg(feature = "drm")]
-                self.get_home();
+                if super::drm_capture_enabled() {
+                    self.get_home();
+                }
                 return;
             }
 
