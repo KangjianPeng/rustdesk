@@ -17,7 +17,10 @@ pub(super) fn ConnectionPanel(mut suggestions_open: Signal<bool>) -> Element {
     let mut connection_menu_open = state.connection_menu_open;
     let ui_state = state.ui_state;
     let mut tunnel_setup_open = use_signal(|| false);
-    let active_tunnel = session.read().as_ref().is_some_and(Session::is_port_forward);
+    let active_tunnel = session
+        .read()
+        .as_ref()
+        .is_some_and(Session::is_port_forward);
     let connect = EventHandler::new(move |()| {
         if connection_mode() == tcp_tunnel::MODE {
             if !peer_id().trim().is_empty() && session.peek().is_none() {
@@ -26,7 +29,13 @@ pub(super) fn ConnectionPanel(mut suggestions_open: Signal<bool>) -> Element {
                 tunnel_setup_open.set(true);
             }
         } else {
-            start_session(session, peer_id(), password(), connection_args(&connection_mode()), ui_state);
+            start_session(
+                session,
+                peer_id(),
+                password(),
+                connection_args(&connection_mode()),
+                ui_state,
+            );
         }
     });
     let peer_query = peer_id().trim().to_ascii_lowercase();
@@ -263,7 +272,11 @@ pub(super) fn ConnectionErrorDialog(
             .unwrap_or(&status.message);
         (tr(message), status.retry_available)
     };
-    let can_retry = retry && session.read().as_ref().is_some_and(|active| !active.is_port_forward());
+    let can_retry = retry
+        && session
+            .read()
+            .as_ref()
+            .is_some_and(|active| !active.is_port_forward());
     let mut dismiss = move || {
         if let Some(active) = session.take() {
             active.close();

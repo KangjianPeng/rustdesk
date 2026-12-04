@@ -18,7 +18,10 @@ fn tunnel_args(local_port: &str, remote_host: &str, remote_port: &str) -> Option
 }
 
 #[component]
-pub(super) fn TcpTunnelDialog(mut open: Signal<bool>, onconnect: EventHandler<Vec<String>>) -> Element {
+pub(super) fn TcpTunnelDialog(
+    mut open: Signal<bool>,
+    onconnect: EventHandler<Vec<String>>,
+) -> Element {
     let mut error = use_signal(|| false);
     rsx! {
         dialog {
@@ -87,7 +90,11 @@ mod tests {
     fn tunnel_requires_both_ports_and_defaults_the_host_on_the_remote_side() {
         assert_eq!(
             tunnel_args("18080", " ", "8080").as_deref(),
-            Some(["--port-forward", "18080", "localhost", "8080"].map(str::to_owned).as_slice())
+            Some(
+                ["--port-forward", "18080", "localhost", "8080"]
+                    .map(str::to_owned)
+                    .as_slice()
+            )
         );
         for (local, remote) in [("", "8080"), ("0", "8080"), ("18080", "65536")] {
             assert!(tunnel_args(local, "localhost", remote).is_none());
