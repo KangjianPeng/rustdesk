@@ -81,6 +81,8 @@ jobs:
 
       - name: Cache Cargo build
         uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dioxus-ui' }}
 
       - name: Build Debian package
         run: python3 build.py --no-default-features --hwcodec
@@ -98,7 +100,6 @@ jobs:
     runs-on: windows-2022
     env:
       VCPKG_ROOT: 'C:\vcpkg'
-      VCPKG_BINARY_SOURCES: clear;x-gha,readwrite
     steps:
       - name: Checkout source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -113,18 +114,25 @@ jobs:
 
       - name: Cache Cargo build
         uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dioxus-ui' }}
 
       - name: Install LLVM and Clang
-        uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0 # v2.0.9
-        with:
-          version: 15.0.6
-
-      - name: Export GitHub Actions cache environment
-        uses: actions/github-script@d746ffe35508b1917358783b479e04febd2b8f71 # v9.0.0
-        with:
-          script: |
-            core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
-            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP LLVM-15.0.6-win64.exe
+          $root = Join-Path $env:RUNNER_TEMP llvm-15.0.6
+          curl.exe --fail --silent --show-error --location --retry 3 --output $installer https://github.com/llvm/llvm-project/releases/download/llvmorg-15.0.6/LLVM-15.0.6-win64.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download LLVM' }
+          if ((Get-FileHash $installer -Algorithm SHA256).Hash -ne '22E2F2C38BE4C44DB7A1E9DA5E67DE2A453C5B4BE9CF91E139592A63877AC0A2') {
+            throw 'LLVM installer checksum mismatch'
+          }
+          7z x $installer "-o$root" -y -bso0 -bsp0
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path "$root\bin\libclang.dll")) {
+            throw 'Could not extract LLVM and libclang'
+          }
+          "$root\bin" >> $env:GITHUB_PATH
+          "LIBCLANG_PATH=$root\bin" >> $env:GITHUB_ENV
 
       - name: Set up vcpkg
         uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
@@ -133,15 +141,29 @@ jobs:
           vcpkgGitCommitId: 9e593bb18ea69cc5095e012465dcd675a822ed0d
           vcpkgJsonGlob: "**/.github/vcpkg-build/vcpkg.json"
           runVcpkgInstall: false
-          doNotCache: false
+          doNotCache: true
+
+      - name: Restore vcpkg binary cache
+        id: vcpkg-cache
+        uses: ./.github/actions/vcpkg-cache-restore
+        with:
+          name: installers-x64-windows-static
 
       - name: Install native codec dependencies
+        env:
+          VCPKG_BINARY_SOURCES: ${{ steps.vcpkg-cache.outputs.binary-sources }}
         shell: pwsh
         run: >-
           & "$env:VCPKG_ROOT\vcpkg.exe" install
           --triplet x64-windows-static
           "--x-manifest-root=$env:GITHUB_WORKSPACE/.github/vcpkg-build"
           "--x-install-root=$env:VCPKG_ROOT/installed"
+
+      - name: Save vcpkg binary cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dioxus-ui'
+        uses: ./.github/actions/vcpkg-cache-save
+        with:
+          name: installers-x64-windows-static
 
       - name: Install portable packer Python dependencies
         shell: bash
@@ -164,7 +186,6 @@ jobs:
     runs-on: macos-26
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
-      VCPKG_BINARY_SOURCES: clear;x-gha,readwrite
     steps:
       - name: Checkout source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -180,19 +201,13 @@ jobs:
       - name: Cache Cargo build
         uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
         with:
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dioxus-ui' }}
           env-vars: MACOSX_DEPLOYMENT_TARGET
 
       - name: Install native build dependencies
         run: |
           brew install create-dmg llvm nasm pkg-config
           echo "LIBCLANG_PATH=$(brew --prefix llvm)/lib" >> "$GITHUB_ENV"
-
-      - name: Export GitHub Actions cache environment
-        uses: actions/github-script@d746ffe35508b1917358783b479e04febd2b8f71 # v9.0.0
-        with:
-          script: |
-            core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
-            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
 
       - name: Set vcpkg root
         run: echo "VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
@@ -204,14 +219,28 @@ jobs:
           vcpkgGitCommitId: 9e593bb18ea69cc5095e012465dcd675a822ed0d
           vcpkgJsonGlob: "**/.github/vcpkg-build/vcpkg.json"
           runVcpkgInstall: false
-          doNotCache: false
+          doNotCache: true
+
+      - name: Restore vcpkg binary cache
+        id: vcpkg-cache
+        uses: ./.github/actions/vcpkg-cache-restore
+        with:
+          name: installers-arm64-osx
 
       - name: Install native codec dependencies
+        env:
+          VCPKG_BINARY_SOURCES: ${{ steps.vcpkg-cache.outputs.binary-sources }}
         run: |
           "$VCPKG_ROOT/vcpkg" install \
             --triplet arm64-osx \
             --x-manifest-root="$GITHUB_WORKSPACE/.github/vcpkg-build" \
             --x-install-root="$VCPKG_ROOT/installed"
+
+      - name: Save vcpkg binary cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dioxus-ui'
+        uses: ./.github/actions/vcpkg-cache-save
+        with:
+          name: installers-arm64-osx
 
       - name: Install Dioxus CLI
         run: cargo install dioxus-cli --version 0.7.10 --locked
@@ -235,7 +264,6 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       CARGO_BUILD_JOBS: 2
-      VCPKG_BINARY_SOURCES: clear;x-gha,readwrite
     steps:
       - name: Checkout source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -278,13 +306,6 @@ jobs:
           ndk-version: r28c
           link-to-sdk: true
 
-      - name: Export GitHub Actions cache environment
-        uses: actions/github-script@d746ffe35508b1917358783b479e04febd2b8f71 # v9.0.0
-        with:
-          script: |
-            core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
-            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
-
       - name: Set vcpkg root
         run: echo "VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
 
@@ -295,10 +316,17 @@ jobs:
           vcpkgGitCommitId: 9e593bb18ea69cc5095e012465dcd675a822ed0d
           vcpkgJsonGlob: "**/.github/vcpkg-build/vcpkg.json"
           runVcpkgInstall: false
-          doNotCache: false
+          doNotCache: true
+
+      - name: Restore vcpkg binary cache
+        id: vcpkg-cache
+        uses: ./.github/actions/vcpkg-cache-restore
+        with:
+          name: installers-arm64-android
 
       - name: Install Android native codec dependencies
         env:
+          VCPKG_BINARY_SOURCES: ${{ steps.vcpkg-cache.outputs.binary-sources }}
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
           ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
         run: |
@@ -306,6 +334,12 @@ jobs:
             --triplet arm64-android \
             --x-manifest-root="$GITHUB_WORKSPACE/.github/vcpkg-build" \
             --x-install-root="$VCPKG_ROOT/installed"
+
+      - name: Save vcpkg binary cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dioxus-ui'
+        uses: ./.github/actions/vcpkg-cache-save
+        with:
+          name: installers-arm64-android
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
@@ -316,10 +350,20 @@ jobs:
       - name: Cache Cargo build
         uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
         with:
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dioxus-ui' }}
           key: android-aarch64-linux-android
 
       - name: Install Dioxus CLI
         run: cargo install dioxus-cli --version 0.7.10 --locked
+
+      - name: Cache Gradle downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: gradle-downloads
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: installers-gradle-${{ runner.os }}-dx-0.7.10
 
       - name: Build Android APK
         env:
@@ -334,6 +378,7 @@ jobs:
             ${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang
         run: >-
           bash .github/scripts/log-installer-build.sh
+          --retry-maven-429
           dx bundle --release --platform android --package-types apk
           --bin rustdesk --target aarch64-linux-android --no-default-features
           --features "use_dasp dioxus-ui hwcodec" --locked --out-dir dist/android
@@ -365,3 +410,12 @@ jobs:
           path: dist/android/RustDesk-android-arm64.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Save Gradle downloads
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dioxus-ui' && steps.gradle-downloads.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: ${{ steps.gradle-downloads.outputs.cache-primary-key }}

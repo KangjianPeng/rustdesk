@@ -2018,7 +2018,7 @@ extern "C" fn handle_open_urls(_: &objc::runtime::Object, _: objc::runtime::Sel,
     use std::ffi::CStr;
 
     unsafe {
-        for i in 0..urls.count() {
+        for i in 0..NSArray::count(urls) {
             let url = urls.objectAtIndex(i).absoluteString().UTF8String();
             if url.is_null() {
                 continue;
