@@ -33,8 +33,8 @@ pub(super) fn PeerBrowser(peer_menu: Signal<String>) -> Element {
     sort_peer_cards(&mut displayed_peers, &(peer_tab)(), &(peer_sort)());
 
     rsx! {
-        div { class: "flex min-h-0 flex-1 flex-col",
-            div { class: "flex min-h-9 shrink-0 flex-wrap items-center gap-1",
+        div { class: "flex min-w-0 flex-col gap-3",
+            div { class: "home-peer-toolbar flex min-h-9 flex-wrap items-center gap-1",
                 PeerTabButton { tab: "recent", title: "Recent sessions", icon: UiIconName::History }
                 PeerTabButton { tab: "favorites", title: "Favorites", icon: UiIconName::Star }
                 PeerTabButton { tab: "discovered", title: "Discovered", icon: UiIconName::Radar }
@@ -110,9 +110,9 @@ pub(super) fn PeerBrowser(peer_menu: Signal<String>) -> Element {
                     oninput: move |event: FormEvent| peer_search_text.set(event.value()),
                 }
             }
-            div { class: "my-3 min-h-0 flex-1 overflow-auto",
+            div {
                 if displayed_peers.is_empty() {
-                    div { class: "flex flex-col items-center pt-[85px] text-muted-foreground [&_p]:text-xs [&_p]:text-muted-foreground",
+                    div { class: "home-peers-empty flex flex-col items-center text-center text-xs text-muted-foreground",
                         div { class: "mb-2.5 grid h-11 w-11 place-items-center text-muted-foreground",
                             Frown { class: "block h-10 w-10 shrink-0 [&_svg]:block [&_svg]:size-full" }
                         }
@@ -122,8 +122,7 @@ pub(super) fn PeerBrowser(peer_menu: Signal<String>) -> Element {
                     div {
                         role: "list",
                         class: match peer_view_mode().as_str() {
-                            "grid" => "grid grid-cols-[repeat(auto-fill,minmax(min(220px,100%),220px))] gap-3",
-                            "tile" => "grid grid-cols-[repeat(auto-fill,minmax(min(220px,100%),220px))] gap-3",
+                            "grid" | "tile" => "home-peer-grid",
                             _ => "grid grid-cols-1 gap-2",
                         },
                         for peer in displayed_peers {
@@ -146,7 +145,7 @@ fn PeerTabButton(tab: &'static str, title: &'static str, icon: UiIconName) -> El
     rsx! {
         Button {
             css_class: if peer_tab() == tab {
-                "bg-accent text-accent-foreground"
+                "home-peer-tab-active"
             } else {
                 "text-muted-foreground"
             },

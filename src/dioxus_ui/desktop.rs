@@ -13,7 +13,6 @@ mod native_video;
 pub(super) use native_video::{NativeVideoSurface, Viewport};
 
 pub(super) fn launch(app: fn() -> Element, args: Vec<String>, title: String) {
-    #[cfg(target_os = "linux")]
     let remote = super::runtime::is_remote_window(&args);
     let manager = args.first().is_some_and(|arg| arg == "--cm");
     let window = WindowBuilder::new()
@@ -28,7 +27,12 @@ pub(super) fn launch(app: fn() -> Element, args: Vec<String>, title: String) {
             .with_position(LogicalPosition::new(0, 0))
             .with_always_on_top(true)
     } else {
-        window.with_inner_size(LogicalSize::new(1280.0, 720.0))
+        let window = window.with_inner_size(LogicalSize::new(1280.0, 720.0));
+        if remote {
+            window
+        } else {
+            window.with_min_inner_size(LogicalSize::new(720.0, 520.0))
+        }
     };
     let dom = VirtualDom::new(app);
     dom.provide_root_context(args);

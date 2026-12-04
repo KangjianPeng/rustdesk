@@ -28,15 +28,13 @@ pub(super) fn PeerCard(
             onclick: move |_| selected_peer.set(selected_id.clone()),
             ondoubleclick: move |_| start_session(session, id.clone(), String::new(), Vec::new(), ui_state),
             div {
-                class: match (view_mode.as_str(), selected) {
-                    ("grid", true) => "box-border flex h-[140px] w-[220px] flex-col overflow-hidden rounded-[14px] border-2 border-solid border-primary bg-card",
-                    ("grid", false) => "box-border flex h-[140px] w-[220px] flex-col overflow-hidden rounded-[14px] border-2 border-solid border-transparent bg-card hover:border-ring",
-                    ("tile", true) => "box-border flex h-[42px] w-[220px] overflow-hidden rounded-[5px] border-2 border-solid border-primary bg-card",
-                    ("tile", false) => "box-border flex h-[42px] w-[220px] overflow-hidden rounded-[5px] border-2 border-solid border-transparent bg-card hover:border-ring",
-                    (_, true) => "box-border flex h-[45px] w-full overflow-hidden rounded-[5px] border-2 border-solid border-primary bg-card",
-                    _ => "box-border flex h-[45px] w-full overflow-hidden rounded-[5px] border-2 border-solid border-transparent bg-card hover:border-ring",
+                class: match view_mode.as_str() {
+                    "grid" => "home-peer-card flex h-[140px] flex-col",
+                    "tile" => "home-peer-card flex h-[42px]",
+                    _ => "home-peer-card flex h-[45px]",
                 },
-                div { class: if grid { "relative flex min-h-0 flex-1 flex-col items-center justify-center gap-1 bg-muted px-1" } else { "relative flex w-[42px] shrink-0 items-center justify-center bg-muted" },
+                "data-selected": selected,
+                div { class: if grid { "home-peer-banner relative flex min-h-0 flex-1 flex-col items-center justify-center gap-1 px-1" } else { "home-peer-banner relative flex w-[42px] shrink-0 items-center justify-center" },
                     img {
                         src: "{peer_platform_asset(&peer.platform)}", alt: "{peer.platform}",
                         class: if grid { "relative z-10 h-[60px] w-[60px] shrink-0 object-contain" } else { "relative z-10 h-[30px] w-[30px] object-contain" },

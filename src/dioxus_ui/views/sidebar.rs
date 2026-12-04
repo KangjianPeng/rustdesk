@@ -12,10 +12,10 @@ pub(super) fn Sidebar() -> Element {
     let service_status = (state.service_status)();
 
     rsx! {
-        aside { class: if state.incoming_only { "flex w-[280px] shrink-0 flex-col gap-4 overflow-auto border-r bg-card p-4" } else { "flex w-[201px] shrink-0 flex-col gap-4 overflow-auto border-r bg-card p-4" },
+        aside { class: if state.incoming_only { "home-sidebar home-sidebar-only flex flex-col overflow-y-auto" } else { "home-sidebar flex shrink-0 flex-col overflow-y-auto" },
             div { class: "text-xs leading-relaxed text-muted-foreground",
                 if !state.outgoing_only {
-                    div { class: "mb-2 text-base font-semibold text-foreground", {tr("Your Desktop")} }
+                    h2 { class: "home-sidebar-heading font-semibold text-foreground", {tr("Your Desktop")} }
                     p { {tr("Your desktop can be accessed with this ID and password.")} }
                 } else {
                     p { {tr("You can connect to other devices, but other devices cannot connect to this device.")} }
@@ -23,8 +23,12 @@ pub(super) fn Sidebar() -> Element {
             }
             if !state.outgoing_only {
                 LocalDeviceCards {}
-                for data in help_cards {
-                    HelpCard { data }
+                if !help_cards.is_empty() {
+                    div { class: "home-notices",
+                        for data in help_cards {
+                            HelpCard { data }
+                        }
+                    }
                 }
             }
             if state.incoming_only {
@@ -51,7 +55,7 @@ fn LocalDeviceCards() -> Element {
     let state = use_context::<super::super::state::AppState>();
     let mut active_page = state.active_page;
     rsx! {
-        Card { css_class: "shrink-0 px-3",
+        Card { css_class: "home-device-card shrink-0",
             div { class: "flex items-center justify-between text-sm text-muted-foreground",
                 span { "ID" }
                 Button {
@@ -70,7 +74,7 @@ fn LocalDeviceCards() -> Element {
                 }
             }
         }
-        Card { css_class: "shrink-0 px-3",
+        Card { css_class: "home-device-card shrink-0",
             span { class: "text-sm text-muted-foreground", {tr("One-time Password")} }
             div { class: "flex items-center gap-1",
                 code {

@@ -8,7 +8,8 @@ pub(super) fn HomePage() -> Element {
     let mut suggestions_open = use_signal(|| false);
     let mut peer_menu = use_signal(String::new);
     rsx! {
-        div { class: "flex min-h-0 min-w-0 flex-1",
+        document::Stylesheet { href: asset!("/assets/desktop-home.css") }
+        div { class: "desktop-home flex min-h-0 min-w-0 flex-1",
             onmousedown: move |_| {
                 suggestions_open.set(false);
                 peer_menu.set(String::new());
@@ -20,14 +21,15 @@ pub(super) fn HomePage() -> Element {
                         PeerBrowser { peer_menu }
                     }
                 } else {
-                    div { class: "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background",
-                        div { class: "flex min-h-0 w-full min-w-0 flex-1 flex-col px-4 pt-4",
-                            ConnectionPanel { suggestions_open }
-                            div { class: "my-4 shrink-0 border-t" }
-                            PeerBrowser { peer_menu }
+                    div { class: "home-workspace flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
+                        div { class: "min-h-0 flex-1 overflow-y-auto",
+                            div { class: "home-content",
+                                ConnectionPanel { suggestions_open }
+                                PeerBrowser { peer_menu }
+                            }
                         }
                         if !state.outgoing_only {
-                            div { class: "shrink-0",
+                            div { class: "home-status shrink-0",
                                 ServiceStatus { status: (state.service_status)() }
                             }
                         }

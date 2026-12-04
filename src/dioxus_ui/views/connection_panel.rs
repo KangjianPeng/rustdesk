@@ -34,7 +34,7 @@ pub(super) fn ConnectionPanel(mut suggestions_open: Signal<bool>) -> Element {
         .collect();
 
     rsx! {
-        Card { css_class: "relative z-20 w-[360px] max-w-full shrink-0 px-6",
+        Card { css_class: "home-connect relative z-20 w-full min-w-0",
             h2 { class: "flex items-center gap-2 font-semibold",
                 {tr("Control Remote Desktop")}
                 span {
@@ -43,8 +43,8 @@ pub(super) fn ConnectionPanel(mut suggestions_open: Signal<bool>) -> Element {
                     CircleHelp { class: "block h-4 w-4 [&_svg]:block [&_svg]:size-full" }
                 }
             }
-            div { class: "flex min-w-0 flex-col gap-3",
-                div { class: "relative z-30 w-full min-w-0 border-transparent",
+            div { class: "home-connect-fields",
+                div { class: "relative z-30 min-w-0",
                     div { class: "border-transparent",
                         onmousedown: move |event| {
                             event.stop_propagation();
@@ -59,7 +59,7 @@ pub(super) fn ConnectionPanel(mut suggestions_open: Signal<bool>) -> Element {
                             }
                         },
                         Input {
-                            css_class: "w-full",
+                            css_class: "home-remote-id w-full",
                             value: format_remote_id(&peer_id()),
                             placeholder: "Enter remote ID",
                             oninput: move |event: FormEvent| {
@@ -146,16 +146,16 @@ pub(super) fn ConnectionPanel(mut suggestions_open: Signal<bool>) -> Element {
                         {tr("Verify")}
                     }
                 } else if session.read().is_none() {
-                    div { class: "relative flex w-full shrink-0 items-center justify-end border-transparent",
+                    div { class: "relative flex shrink-0 items-center justify-end",
                         Button {
-                            css_class: "shrink-0",
+                            css_class: "home-connect-button shrink-0",
                             disabled: peer_id().trim().is_empty(),
                             aria_label: "Connect",
                             onclick: move |_| start_session(session, peer_id(), password(), connection_args(&connection_mode()), ui_state),
                             {tr("Connect")}
                         }
                         Button {
-                            css_class: "ml-2",
+                            css_class: "home-connection-type ml-2",
                             title: "Connection type",
                             variant: ButtonVariant::Ghost,
                             size: ButtonSize::IconSm,
