@@ -2293,8 +2293,12 @@ impl AudioHandler {
     #[cfg(target_os = "linux")]
     fn start_audio(&mut self, format0: AudioFormat) -> ResultType<()> {
         use psimple::Simple;
-        use pulse::sample::{Format, Spec};
-        use pulse::stream::Direction;
+        use pulse::{
+            def::BufferAttr,
+            sample::{Format, Spec},
+            stream::Direction,
+            time::MicroSeconds,
+        };
 
         let spec = Spec {
             format: Format::F32le,
@@ -2305,6 +2309,13 @@ impl AudioHandler {
             bail!("Invalid audio format");
         }
 
+        let buffer = BufferAttr {
+            maxlength: u32::MAX,
+            tlength: spec.usec_to_bytes(MicroSeconds(60_000)) as u32,
+            prebuf: spec.usec_to_bytes(MicroSeconds(30_000)) as u32,
+            minreq: spec.usec_to_bytes(MicroSeconds(10_000)) as u32,
+            fragsize: u32::MAX,
+        };
         self.simple = Some(Simple::new(
             None,                   // Use the default server
             &crate::get_app_name(), // Our application’s name
@@ -2313,7 +2324,7 @@ impl AudioHandler {
             "playback",             // Description of our stream
             &spec,                  // Our sample format
             None,                   // Use default channel map
-            None,                   // Use default buffering attributes
+            Some(&buffer),
         )?);
         self.sample_rate = (format0.sample_rate, format0.sample_rate);
         Ok(())
@@ -2499,7 +2510,15 @@ impl AudioHandler {
             {
                 let data_u8 =
                     unsafe { std::slice::from_raw_parts::<u8>(buffer.as_ptr() as _, n * 4) };
-                self.simple.as_mut().map(|x| x.write(data_u8));
+                if let Some(stream) = self.simple.as_ref() {
+                    if let Err(error) = stream.write(data_u8) {
+                        hbb_common::throttled_log!(
+                            std::time::Duration::from_secs(5),
+                            warn,
+                            "Failed to write PulseAudio playback frame: {error}"
+                        );
+                    }
+                }
             }
         });
     }
@@ -3832,10 +3851,16 @@ impl LoginConfigHandler {
 pub enum MediaData {
     VideoQueue,
     VideoFrame(Box<VideoFrame>),
-    AudioFrame(Box<AudioFrame>),
+    AudioFrame(Instant, Box<AudioFrame>),
     AudioFormat(AudioFormat),
     Reset,
     RecordScreen(bool),
+}
+
+impl MediaData {
+    pub(crate) fn audio_frame(frame: AudioFrame) -> Self {
+        Self::AudioFrame(Instant::now(), Box::new(frame))
+    }
 }
 
 pub type MediaSender = mpsc::Sender<MediaData>;
@@ -3997,6 +4022,10 @@ pub fn start_video_thread<F, T>(
     });
 }
 
+pub(crate) fn audio_frame_expired(queued_at: Instant) -> bool {
+    queued_at.elapsed() >= Duration::from_millis(150)
+}
+
 /// Start an audio thread
 /// Return a audio [`MediaSender`]
 pub fn start_audio_thread() -> MediaSender {
@@ -4010,8 +4039,10 @@ pub fn start_audio_thread() -> MediaSender {
             let received = audio_receiver.recv();
             if let Ok(data) = received {
                 match data {
-                    MediaData::AudioFrame(af) => {
-                        audio_handler.handle_frame(*af);
+                    MediaData::AudioFrame(queued_at, frame) => {
+                        if !audio_frame_expired(queued_at) {
+                            audio_handler.handle_frame(*frame);
+                        }
                     }
                     MediaData::AudioFormat(f) => {
                         log::debug!("recved audio format, sample rate={}", f.sample_rate);
@@ -4026,6 +4057,22 @@ pub fn start_audio_thread() -> MediaSender {
         log::info!("Audio decoder loop exits");
     });
     audio_sender
+}
+
+#[cfg(test)]
+mod audio_queue_tests {
+    use super::{audio_frame_expired, Duration, Instant};
+    use hbb_common::tokio;
+
+    #[tokio::test(start_paused = true)]
+    async fn audio_frames_expire_after_a_short_stall() {
+        let queued_at = Instant::now();
+        tokio::time::advance(Duration::from_millis(149)).await;
+        assert!(!audio_frame_expired(queued_at));
+        tokio::time::advance(Duration::from_millis(1)).await;
+        assert!(audio_frame_expired(queued_at));
+        assert!(!audio_frame_expired(Instant::now()));
+    }
 }
 
 #[inline]

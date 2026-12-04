@@ -2359,7 +2359,7 @@ impl<T: InvokeUiSession> Remote<T> {
                 Some(message::Union::AudioFrame(frame)) => {
                     if !self.handler.lc.read().unwrap().disable_audio.v {
                         self.audio_sender
-                            .send(MediaData::AudioFrame(Box::new(frame)))
+                            .send(MediaData::audio_frame(frame))
                             .ok();
                     }
                 }

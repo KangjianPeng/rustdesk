@@ -199,12 +199,11 @@ impl VideoFrameController {
         }
     }
 
-    fn try_wait_next(&mut self, fetched_conn_ids: &mut HashSet<i32>, timeout_millis: u64) {
+    fn try_wait_next(&mut self, fetched_conn_ids: &mut HashSet<i32>, deadline: Instant) {
         if self.send_conn_ids.is_empty() {
             return;
         }
 
-        let timeout_dur = Duration::from_millis(timeout_millis as u64);
         let receiver = {
             match FRAME_FETCHED_NOTIFIERS
                 .lock()
@@ -218,11 +217,11 @@ impl VideoFrameController {
             }
         };
         let receiver_guard = receiver.lock().unwrap();
+        let Some(timeout_dur) = deadline.checked_duration_since(Instant::now()) else {
+            return;
+        };
         match receiver_guard.recv_timeout(timeout_dur) {
-            Err(RecvTimeoutError::Timeout) => {
-                // break if timeout
-                // log::error!("blocking wait frame receiving timeout {}", timeout_millis);
-            }
+            Err(RecvTimeoutError::Timeout) => {}
             Ok((id, instant)) => {
                 if let Some(tm) = instant {
                     log::trace!("Channel recv latency: {}", tm.elapsed().as_secs_f32());
@@ -1029,13 +1028,12 @@ fn run(vs: VideoService) -> ResultType<()> {
         }
 
         let mut fetched_conn_ids = HashSet::new();
-        let timeout_millis = FRAME_ACK_TIMEOUT_MILLIS;
-        let wait_begin = Instant::now();
-        while wait_begin.elapsed().as_millis() < timeout_millis as _ {
+        let deadline = Instant::now() + Duration::from_millis(FRAME_ACK_TIMEOUT_MILLIS);
+        while Instant::now() < deadline {
             if vs.source.is_monitor() {
                 check_privacy_mode_changed(&sp, display_idx, &c)?;
             }
-            frame_controller.try_wait_next(&mut fetched_conn_ids, FRAME_ACK_TIMEOUT_MILLIS);
+            frame_controller.try_wait_next(&mut fetched_conn_ids, deadline);
             // break if all connections have received current frame
             if fetched_conn_ids.len() >= frame_controller.send_conn_ids.len() {
                 break;
@@ -1593,7 +1591,34 @@ fn handle_screenshot(screenshot: Screenshot, msg: String, w: usize, h: usize, da
 
 #[cfg(test)]
 mod tests {
-    use super::refresh_allowed;
+    use super::{refresh_allowed, VideoFrameController, FRAME_FETCHED_NOTIFIERS};
+    use std::{
+        collections::HashSet,
+        sync::{mpsc, Arc, Mutex},
+        time::{Duration, Instant},
+    };
+
+    #[test]
+    fn video_ack_wait_does_not_consume_notifications_after_deadline() {
+        let display = usize::MAX;
+        let (tx, rx) = mpsc::channel();
+        tx.send((1, None)).unwrap();
+        FRAME_FETCHED_NOTIFIERS
+            .lock()
+            .unwrap()
+            .insert(display, (tx, Arc::new(Mutex::new(rx))));
+        let mut controller = VideoFrameController::new(display);
+        controller.send_conn_ids.insert(1);
+        let mut fetched = HashSet::new();
+
+        controller.try_wait_next(&mut fetched, Instant::now() - Duration::from_millis(1));
+        let expired_wait = fetched.clone();
+        controller.try_wait_next(&mut fetched, Instant::now() + Duration::from_secs(1));
+        FRAME_FETCHED_NOTIFIERS.lock().unwrap().remove(&display);
+
+        assert!(expired_wait.is_empty());
+        assert_eq!(fetched, HashSet::from([1]));
+    }
 
     #[test]
     fn refresh_waits_for_hw_encoder_warmup() {

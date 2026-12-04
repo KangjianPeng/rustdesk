@@ -1115,19 +1115,14 @@ impl Connection {
                     }
                 },
                 Some((instant, value)) = rx.recv() => {
-                    let latency = instant.elapsed().as_millis() as i64;
+                    if matches!(&value.union, Some(message::Union::AudioFrame(_)))
+                        && crate::client::audio_frame_expired(instant)
+                    {
+                        continue;
+                    }
                     #[allow(unused_mut)]
                     let mut msg = value;
 
-                    if latency > 1000 {
-                        match &msg.union {
-                            Some(message::Union::AudioFrame(_)) => {
-                                // log::info!("audio frame latency {}", instant.elapsed().as_secs_f32());
-                                continue;
-                            }
-                            _ => {}
-                        }
-                    }
                     match &msg.union {
                         Some(message::Union::Misc(m)) => {
                             match &m.union {
@@ -4058,7 +4053,7 @@ impl Connection {
                 Some(message::Union::AudioFrame(frame)) => {
                     if !self.disable_audio {
                         if let Some(sender) = &self.audio_sender {
-                            allow_err!(sender.send(MediaData::AudioFrame(Box::new(frame))));
+                            allow_err!(sender.send(MediaData::audio_frame(frame)));
                         } else {
                             log::warn!(
                                 "Processing audio frame without the voice call audio sender."
