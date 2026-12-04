@@ -31,7 +31,11 @@ pub(super) fn RemoteSurface(original: bool, scale: u16) -> Element {
                         return;
                     }
                 };
-                let mut eval = document::eval(include_str!("remote_surface.js"));
+                let mut eval = document::eval(concat!(
+                    include_str!("remote_input.js"),
+                    "\n",
+                    include_str!("remote_surface.js"),
+                ));
                 if let Err(error) = eval.send(crate::dioxus_ui::desktop::session_url()) {
                     failure.set(error.to_string());
                     return;

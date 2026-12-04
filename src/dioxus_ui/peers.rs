@@ -194,6 +194,7 @@ pub(super) fn normalize_remote_id(id: &str) -> String {
     id.replace(' ', "")
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub(super) fn peer_platform_asset(platform: &str) -> String {
     let platform = platform.to_ascii_lowercase();
     let asset: &[u8] = if platform.contains("windows") {

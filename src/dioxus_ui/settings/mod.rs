@@ -29,6 +29,7 @@ pub(super) fn supported_hwdecodings() -> (bool, bool) {
     crate::ui_interface::supported_hwdecodings()
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub(super) fn rustdesk_icon_data_uri() -> String {
     format!(
         "data:image/svg+xml;base64,{}",

@@ -10,66 +10,8 @@ const videoRect = () => {
 };
 const events = new AbortController();
 const options = { signal: events.signal, passive: false };
-const modifiers = e => ({ alt: !!e.altKey, ctrl: !!e.ctrlKey, shift: !!e.shiftKey, meta: !!e.metaKey });
-let buttons = 0, position = { x: 0, y: 0 }, stopped = false;
-const keys = new Map();
-const mouse = (mask, e, point = position) => dioxus.send({ kind: "mouse", mask, ...point, ...modifiers(e) });
-const key = (e, down) => dioxus.send({ kind: "key", key: e.key, down, ...modifiers(e) });
-const releaseButtons = () => {
-    for (const button of [1, 2, 4, 8, 16]) if (buttons & button) mouse(button << 3 | 2, {});
-    buttons = 0;
-};
-const release = () => {
-    releaseButtons();
-    for (const e of keys.values()) key({ key: e.key }, false);
-    keys.clear();
-};
-surface.addEventListener("pointerdown", e => {
-    if (!["mouse", "pen", "touch"].includes(e.pointerType)) return;
-    const bounds = videoRect();
-    if (e.clientX < bounds.left || e.clientX > bounds.left + bounds.width || e.clientY < bounds.top || e.clientY > bounds.top + bounds.height) return;
-    e.preventDefault();
-    surface.focus({ preventScroll: true });
-    surface.setPointerCapture(e.pointerId);
-    const rect = videoRect();
-    position = { x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height };
-    const button = [1, 4, 2, 8, 16][e.button] || 1;
-    buttons |= button;
-    mouse(button << 3 | 1, e);
-}, options);
-surface.addEventListener("pointermove", e => {
-    const rect = videoRect();
-    if (!buttons && (e.clientX < rect.left || e.clientX > rect.left + rect.width || e.clientY < rect.top || e.clientY > rect.top + rect.height)) return;
-    position = { x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height };
-    mouse(buttons << 3, e);
-}, options);
-surface.addEventListener("pointerup", e => {
-    const rect = videoRect();
-    position = { x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height };
-    const button = [1, 4, 2, 8, 16][e.button] || 1;
-    buttons &= ~button;
-    mouse(button << 3 | 2, e);
-}, options);
-surface.addEventListener("pointercancel", releaseButtons, options);
-surface.addEventListener("lostpointercapture", releaseButtons, options);
-surface.addEventListener("blur", release, options);
-window.addEventListener("blur", release, options);
-surface.addEventListener("contextmenu", e => e.preventDefault(), options);
-surface.addEventListener("wheel", e => {
-    e.preventDefault();
-    const unit = e.deltaMode === 0 ? 40 : 1;
-    mouse(3, e, { x: -Math.round(e.deltaX / unit), y: -Math.round(e.deltaY / unit) });
-}, options);
-surface.addEventListener("keydown", e => {
-    e.preventDefault();
-    keys.set(e.code, { key: e.key });
-    key(e, true);
-}, options);
-surface.addEventListener("keyup", e => {
-    e.preventDefault();
-    key({ key: keys.get(e.code)?.key || e.key, altKey: e.altKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, metaKey: e.metaKey }, false);
-    keys.delete(e.code);
-}, options);
+const release = bindRemoteInput(surface, options, { getRect: videoRect, ignoreLetterbox: true });
+let stopped = false;
 
 const overlay = document.createElement("img");
 Object.assign(overlay.style, {position:"fixed",pointerEvents:"none",zIndex:"10",display:"none"});

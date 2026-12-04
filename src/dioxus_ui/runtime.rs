@@ -106,7 +106,7 @@ fn Root() -> Element {
     rsx! {
         document::Title { "{title}" }
         document::Stylesheet { href: asset!("/assets/tailwind.css") }
-        super::app::App {}
+        super::views::Home {}
     }
 }
 

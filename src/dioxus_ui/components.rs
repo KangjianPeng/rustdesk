@@ -135,17 +135,11 @@ pub(super) fn open_external_url(url: &str) {
 #[component]
 pub(super) fn Button(
     #[props(into, optional)] css_class: Option<String>,
-    #[props(into, optional)] id: Option<String>,
     #[props(default = ButtonVariant::default())] variant: ButtonVariant,
     #[props(default = ButtonSize::default())] size: ButtonSize,
     #[props(optional)] disabled: bool,
-    #[props(into, optional)] href: Option<String>,
     #[props(into, optional)] button_type: Option<String>,
     #[props(optional)] onclick: Option<EventHandler<dioxus::prelude::MouseEvent>>,
-    #[props(optional)] onpointerdown: Option<EventHandler<dioxus::prelude::PointerEvent>>,
-    #[props(optional)] onpointerup: Option<EventHandler<dioxus::prelude::PointerEvent>>,
-    #[props(optional)] onpointerleave: Option<EventHandler<dioxus::prelude::PointerEvent>>,
-    #[props(optional)] onpointercancel: Option<EventHandler<dioxus::prelude::PointerEvent>>,
     #[props(into, optional)] aria_label: Option<String>,
     #[props(into, optional)] title: Option<String>,
     children: Element,
@@ -158,16 +152,10 @@ pub(super) fn Button(
                     if let Some(handler) = onclick { handler.call(event); }
                 }
             },
-            id,
             variant,
             size,
             disabled,
-            href,
             button_type,
-            onpointerdown,
-            onpointerup,
-            onpointerleave,
-            onpointercancel,
             aria_label: aria_label.map(|text| tr(&text)),
             title: title.map(|text| tr(&text)),
             {children}
@@ -194,7 +182,6 @@ pub(super) fn Input(
     #[props(into, optional)] id: Option<String>,
     #[props(into, optional)] value: Option<String>,
     #[props(optional)] disabled: bool,
-    #[props(optional)] readonly: bool,
     #[props(optional)] required: bool,
     #[props(optional)] oninput: Option<EventHandler<dioxus::prelude::FormEvent>>,
 ) -> Element {
@@ -207,7 +194,6 @@ pub(super) fn Input(
             id,
             value,
             disabled,
-            readonly,
             required,
             oninput,
         }
@@ -220,7 +206,6 @@ pub(super) fn Checkbox(
     #[props(default = false)] checked: bool,
     #[props(default = false)] disabled: bool,
     #[props(default, optional)] on_checked_change: Option<EventHandler<bool>>,
-    #[props(default, optional)] on_change: Option<EventHandler<bool>>,
     #[props(default = "Checkbox".to_owned(), into)] aria_label: String,
 ) -> Element {
     rsx! {
@@ -229,7 +214,6 @@ pub(super) fn Checkbox(
             checked,
             disabled,
             on_checked_change,
-            on_change,
             aria_label: tr(&aria_label),
         }
     }
@@ -248,21 +232,8 @@ pub(super) fn Select(
 }
 
 #[component]
-pub(super) fn SelectTrigger(
-    #[props(into, optional)] css_class: Option<String>,
-    children: Element,
-) -> Element {
+pub(super) fn SelectContent(children: Element) -> Element {
     rsx! {
-        RustUiSelectTrigger { class: css_class, {children} }
-    }
-}
-
-#[component]
-pub(super) fn SelectContent(
-    #[props(into, optional)] css_class: Option<String>,
-    children: Element,
-) -> Element {
-    rsx! {
-        RustUiSelectContent { class: format!("w-full min-w-[200px] [&_[data-name=SelectGroup]]:flex [&_[data-name=SelectGroup]]:flex-col [&_[data-name=SelectOption]]:whitespace-nowrap {}", css_class.unwrap_or_default()), {children} }
+        RustUiSelectContent { class: "w-full min-w-[200px] [&_[data-name=SelectGroup]]:flex [&_[data-name=SelectGroup]]:flex-col [&_[data-name=SelectOption]]:whitespace-nowrap", {children} }
     }
 }

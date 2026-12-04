@@ -1,5 +1,8 @@
 use super::super::prelude::*;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+use dioxus::html::input_data::MouseButton;
 
+#[cfg(any(target_os = "android", target_os = "ios"))]
 fn mouse_button_mask(button: MouseButton) -> i32 {
     match button {
         MouseButton::Primary => 1,
@@ -11,6 +14,7 @@ fn mouse_button_mask(button: MouseButton) -> i32 {
     }
 }
 
+#[cfg(any(target_os = "android", target_os = "ios"))]
 fn held_button_mask(buttons: dioxus::html::input_data::MouseButtonSet) -> i32 {
     let mut mask = 0;
     for button in [
@@ -45,6 +49,7 @@ pub(crate) fn remote_point(x: f64, y: f64, state: &DioxusUiState) -> (i32, i32) 
     (x.clamp(0.0, max_x) as i32, y.clamp(0.0, max_y) as i32)
 }
 
+#[cfg(any(target_os = "android", target_os = "ios"))]
 pub(crate) fn send_mouse_event(
     data: &MouseData,
     event_type: i32,
@@ -69,6 +74,7 @@ pub(crate) fn send_mouse_event(
     );
 }
 
+#[cfg(any(target_os = "android", target_os = "ios"))]
 fn touch_point(data: &TouchData, state: &DioxusUiState) -> Option<(i32, i32)> {
     let point = data
         .touches_changed()
@@ -81,27 +87,6 @@ fn touch_point(data: &TouchData, state: &DioxusUiState) -> Option<(i32, i32)> {
         client.y - state.viewport_top,
         state,
     ))
-}
-
-pub(crate) fn send_touch_event(
-    data: &TouchData,
-    event_type: i32,
-    session: &Session<DioxusHandler>,
-    state: &DioxusUiState,
-) {
-    let Some((x, y)) = touch_point(data, state) else {
-        return;
-    };
-    let modifiers = data.modifiers();
-    session.send_mouse(
-        1 << 3 | event_type,
-        x,
-        y,
-        modifiers.alt(),
-        modifiers.ctrl(),
-        modifiers.shift(),
-        modifiers.meta(),
-    );
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -127,6 +112,7 @@ pub(crate) fn send_touch_mouse_event(
     );
 }
 
+#[cfg(any(target_os = "android", target_os = "ios"))]
 pub(crate) fn send_wheel_event(data: &WheelData, session: &Session<DioxusHandler>) {
     let delta = data.delta().strip_units();
     let modifiers = data.modifiers();
@@ -141,6 +127,7 @@ pub(crate) fn send_wheel_event(data: &WheelData, session: &Session<DioxusHandler
     );
 }
 
+#[cfg(any(target_os = "android", target_os = "ios"))]
 fn keyboard_key_name(data: &KeyboardData) -> Option<String> {
     let key = data.key().to_string();
     if key.chars().count() == 1 {
@@ -177,12 +164,12 @@ fn keyboard_key_name(data: &KeyboardData) -> Option<String> {
         "F10" => "VK_F10",
         "F11" => "VK_F11",
         "F12" => "VK_F12",
-        " " => "VK_SPACE",
         _ => return None,
     };
     Some(name.to_owned())
 }
 
+#[cfg(any(target_os = "android", target_os = "ios"))]
 pub(crate) fn send_keyboard_event(
     data: &KeyboardData,
     down: bool,

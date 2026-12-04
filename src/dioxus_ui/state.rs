@@ -13,16 +13,23 @@ pub(super) struct AppState {
     pub(super) password: Signal<String>,
     pub(super) two_factor_code: Signal<String>,
     pub(super) remember_password: Signal<bool>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub(super) connection_mode: Signal<String>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub(super) connection_menu_open: Signal<bool>,
     pub(super) peer_tab: Signal<String>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub(super) selected_peer: Signal<String>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub(super) peer_search: Signal<bool>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub(super) peer_search_text: Signal<String>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub(super) peer_view_mode: Signal<String>,
     pub(super) peer_sort: Signal<String>,
     #[cfg(target_os = "android")]
     pub(super) mobile_chat_id: Signal<i32>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub(super) peer_refresh: Signal<u64>,
     pub(super) peer_cards: Signal<Vec<PeerCardData>>,
     pub(super) session: Signal<Option<Session<DioxusHandler>>>,
@@ -35,5 +42,6 @@ pub(super) struct AppState {
     pub(super) has_hardware_codec: bool,
     pub(super) incoming_only: bool,
     pub(super) outgoing_only: bool,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub(super) help_card_dismissed: Signal<bool>,
 }

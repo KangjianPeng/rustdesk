@@ -4,6 +4,7 @@ mod browser_input;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod cursor;
 mod frame;
+#[cfg(any(test, target_os = "android", target_os = "ios"))]
 mod input;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod remote_state;
@@ -22,8 +23,9 @@ use frame::FramePipeline;
 #[cfg(test)]
 pub(crate) use input::remote_point;
 #[cfg(any(target_os = "android", target_os = "ios"))]
-pub(crate) use input::send_touch_mouse_event;
-pub(crate) use input::{send_keyboard_event, send_mouse_event, send_touch_event, send_wheel_event};
+pub(super) use input::{
+    send_keyboard_event, send_mouse_event, send_touch_mouse_event, send_wheel_event,
+};
 
 #[derive(Clone, Default)]
 pub(crate) struct DioxusHandler {
@@ -173,18 +175,21 @@ impl InvokeUiSession for DioxusHandler {
                     info.original_resolution = display.original_resolution.clone();
                 }
             }
-            state.viewport_width = 0.0;
-            state.viewport_height = 0.0;
+            #[cfg(any(test, target_os = "android", target_os = "ios"))]
+            {
+                state.viewport_width = 0.0;
+                state.viewport_height = 0.0;
+            }
         });
     }
 
     fn set_peer_info(&self, peer_info: &PeerInfo) {
         self.update(|state| {
-            state.peer_name = peer_info.username.clone();
             state.displays = peer_info.displays.clone();
             state.current_display = peer_info.current_display;
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             {
+                state.peer_name = peer_info.username.clone();
                 Arc::make_mut(&mut state.remote).resolutions =
                     peer_info.resolutions.resolutions.clone();
             }

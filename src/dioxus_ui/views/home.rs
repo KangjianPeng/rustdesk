@@ -1,11 +1,11 @@
 use super::super::prelude::*;
-use super::home_page::HomePage;
 
 #[component]
 pub(crate) fn Home() -> Element {
     let startup_args = use_context::<Vec<String>>();
     let remote_window = super::super::runtime::is_remote_window(&startup_args);
     let active_page = use_signal(|| "home".to_owned());
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let settings_tab = use_signal(|| None::<String>);
     let peer_id = use_signal(|| {
         if startup_args.len() > 1 && startup_args[0].starts_with("--") {
@@ -17,12 +17,18 @@ pub(crate) fn Home() -> Element {
     let password = use_signal(String::new);
     let two_factor_code = use_signal(String::new);
     let remember_password = use_signal(|| true);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let connection_mode = use_signal(|| "Connect".to_owned());
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let connection_menu_open = use_signal(|| false);
     let peer_tab = use_signal(|| "recent".to_owned());
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let selected_peer = use_signal(String::new);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let peer_search = use_signal(|| false);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let peer_search_text = use_signal(String::new);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let peer_view_mode = use_signal(
         || match local_ui_option(OPTION_UI_PEER_CARD_TYPE).as_str() {
             "1" => "tile".to_owned(),
@@ -34,6 +40,7 @@ pub(crate) fn Home() -> Element {
         use_signal(|| normalize_peer_sort(&local_ui_option(OPTION_UI_PEER_SORTING)).to_owned());
     #[cfg(target_os = "android")]
     let mobile_chat_id = use_signal(|| -1_i32);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let peer_refresh = use_signal(|| 0_u64);
     let peer_cards = use_signal(Vec::new);
     let session = use_signal(|| None::<Session<DioxusHandler>>);
@@ -42,13 +49,14 @@ pub(crate) fn Home() -> Element {
         loading: true,
         ..Default::default()
     });
-    let mut service_status = use_signal(read_service_status);
+    let service_status = use_signal(read_service_status);
     let local_device_id = use_signal(String::new);
     let temporary_password = use_signal(String::new);
     let hardware_codec = use_signal(|| option(OPTION_ENABLE_HWCODEC) != "N");
     let has_hardware_codec = crate::ui_interface::has_hwcodec();
     let incoming_only = hbb_common::config::is_incoming_only();
     let outgoing_only = hbb_common::config::is_outgoing_only();
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let help_card_dismissed = use_signal(|| local_ui_option(OPTION_HIDE_HELP_CARDS) == "Y");
     use_context_provider(|| super::super::state::AppState {
         active_page,
@@ -56,16 +64,23 @@ pub(crate) fn Home() -> Element {
         password,
         two_factor_code,
         remember_password,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         connection_mode,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         connection_menu_open,
         peer_tab,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         selected_peer,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         peer_search,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         peer_search_text,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         peer_view_mode,
         peer_sort,
         #[cfg(target_os = "android")]
         mobile_chat_id,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         peer_refresh,
         peer_cards,
         session,
@@ -78,6 +93,7 @@ pub(crate) fn Home() -> Element {
         has_hardware_codec,
         incoming_only,
         outgoing_only,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         help_card_dismissed,
     });
 
@@ -120,7 +136,9 @@ pub(crate) fn Home() -> Element {
         });
     });
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     use_future(move || async move {
+        let mut service_status = service_status;
         loop {
             let status = read_service_status();
             if *service_status.peek() != status {
@@ -132,6 +150,7 @@ pub(crate) fn Home() -> Element {
 
     use_effect(move || {
         let selected_peer_tab = peer_tab();
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         peer_refresh();
         let current_peer_tab = peer_tab;
         let mut peer_cards = peer_cards;
@@ -203,8 +222,8 @@ pub(crate) fn Home() -> Element {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     return rsx! {
         div { class: if remote_window { "flex h-screen w-full flex-col overflow-hidden bg-[#090a0b]" } else { "flex h-screen min-h-[480px] w-full flex-col overflow-hidden bg-background max-[841px]:h-[100dvh] max-[841px]:min-h-[100dvh]" },
-            if remote_window && cfg!(not(any(target_os = "android", target_os = "ios"))) {
-                {desktop_remote_window()}
+            if remote_window {
+                super::remote_window::RemoteWindow {}
             } else {
                 AppChrome { active_page, logo: rustdesk_icon, settings_tab }
                 if active_page().starts_with("settings:") || settings_tab().is_some() {
@@ -215,16 +234,9 @@ pub(crate) fn Home() -> Element {
                     }
                 }
                 div { class: if active_page().starts_with("settings:") { "hidden" } else { "flex min-h-0 flex-1" },
-                    HomePage {}
+                    super::home_page::HomePage {}
                 }
             }
         }
     };
-}
-
-fn desktop_remote_window() -> Element {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    return rsx! { super::remote_window::RemoteWindow {} };
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    rsx! {}
 }

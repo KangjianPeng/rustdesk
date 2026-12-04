@@ -13,7 +13,11 @@ pub(super) fn RemoteCanvas(original: bool, scale: u16) -> Element {
             width: "{status.width.max(1)}", height: "{status.height.max(1)}",
             class: if original { "m-auto block h-[var(--remote-height)] w-[var(--remote-width)] max-h-none max-w-none shrink-0 aspect-[var(--remote-aspect)] bg-[#090a0b] touch-none select-none" } else { "m-auto block h-auto max-h-full w-auto max-w-full shrink-0 aspect-[var(--remote-aspect)] bg-[#090a0b] object-contain touch-none select-none" },
             onmounted: move |_| {
-                let mut eval = document::eval(include_str!("remote_canvas.js"));
+                let mut eval = document::eval(concat!(
+                    include_str!("remote_input.js"),
+                    "\n",
+                    include_str!("remote_canvas.js"),
+                ));
                 if let Err(error) = eval.send(crate::dioxus_ui::desktop::session_url()) {
                     log::error!("Cannot initialize remote canvas: {error}");
                     return;

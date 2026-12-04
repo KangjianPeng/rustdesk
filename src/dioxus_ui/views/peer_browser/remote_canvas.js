@@ -3,63 +3,8 @@ const canvas = document.getElementById("remote-desktop");
 if (!canvas) return;
 const events = new AbortController();
 const options = { signal: events.signal, passive: false };
-const modifiers = e => ({ alt: !!e.altKey, ctrl: !!e.ctrlKey, shift: !!e.shiftKey, meta: !!e.metaKey });
-let buttons = 0, position = { x: 0, y: 0 }, stopped = false;
-const keys = new Map();
-const mouse = (mask, e, point = position) => dioxus.send({ kind: "mouse", mask, ...point, ...modifiers(e) });
-const key = (e, down) => dioxus.send({ kind: "key", key: e.key, down, ...modifiers(e) });
-const releaseButtons = () => {
-    for (const button of [1, 2, 4, 8, 16]) if (buttons & button) mouse(button << 3 | 2, {});
-    buttons = 0;
-};
-const release = () => {
-    releaseButtons();
-    for (const e of keys.values()) key({ key: e.key }, false);
-    keys.clear();
-};
-canvas.addEventListener("pointerdown", e => {
-    if (!["mouse", "pen", "touch"].includes(e.pointerType)) return;
-    e.preventDefault();
-    canvas.focus({ preventScroll: true });
-    canvas.setPointerCapture(e.pointerId);
-    const rect = canvas.getBoundingClientRect();
-    position = { x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height };
-    const button = [1, 4, 2, 8, 16][e.button] || 1;
-    buttons |= button;
-    mouse(button << 3 | 1, e);
-}, options);
-canvas.addEventListener("pointermove", e => {
-    const rect = canvas.getBoundingClientRect();
-    position = { x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height };
-    mouse(buttons << 3, e);
-}, options);
-canvas.addEventListener("pointerup", e => {
-    const rect = canvas.getBoundingClientRect();
-    position = { x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height };
-    const button = [1, 4, 2, 8, 16][e.button] || 1;
-    buttons &= ~button;
-    mouse(button << 3 | 2, e);
-}, options);
-canvas.addEventListener("pointercancel", releaseButtons, options);
-canvas.addEventListener("lostpointercapture", releaseButtons, options);
-canvas.addEventListener("blur", release, options);
-window.addEventListener("blur", release, options);
-canvas.addEventListener("contextmenu", e => e.preventDefault(), options);
-canvas.addEventListener("wheel", e => {
-    e.preventDefault();
-    const unit = e.deltaMode === 0 ? 40 : 1;
-    mouse(3, e, { x: -Math.round(e.deltaX / unit), y: -Math.round(e.deltaY / unit) });
-}, options);
-canvas.addEventListener("keydown", e => {
-    e.preventDefault();
-    keys.set(e.code, { key: e.key });
-    key(e, true);
-}, options);
-canvas.addEventListener("keyup", e => {
-    e.preventDefault();
-    key({ key: keys.get(e.code)?.key || e.key, altKey: e.altKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, metaKey: e.metaKey }, false);
-    keys.delete(e.code);
-}, options);
+const release = bindRemoteInput(canvas, options);
+let stopped = false;
 
 const overlay = document.createElement("img");
 Object.assign(overlay.style, { position: "fixed", pointerEvents: "none", zIndex: "10", display: "none" });

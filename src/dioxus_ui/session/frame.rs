@@ -1,4 +1,6 @@
 use super::super::prelude::*;
+#[cfg(any(test, target_os = "android", target_os = "ios"))]
+use std::sync::{Condvar, Weak};
 
 pub(in crate::dioxus_ui) struct FramePacket {
     pub(in crate::dioxus_ui) width: usize,
@@ -8,11 +10,11 @@ pub(in crate::dioxus_ui) struct FramePacket {
     pub(in crate::dioxus_ui) raw: Vec<u8>,
 }
 
-#[cfg(any(target_os = "android", target_os = "ios"))]
 #[derive(Default)]
 pub(super) struct FramePipeline {
     pub(super) pending: Mutex<Option<FramePacket>>,
     pub(super) recycled: Mutex<Vec<Vec<u8>>>,
+    #[cfg(any(test, target_os = "android", target_os = "ios"))]
     pub(super) wake: Condvar,
 }
 
@@ -72,8 +74,8 @@ pub(crate) fn encode_frame(
     Some(format!("data:image/png;base64,{}", STANDARD.encode(png)))
 }
 
-#[cfg(any(target_os = "android", target_os = "ios"))]
-pub(super) fn frame_worker(pipeline: Weak<FramePipeline>, state: SyncSignal<DioxusUiState>) {
+#[cfg(any(test, target_os = "android", target_os = "ios"))]
+pub(super) fn frame_worker(pipeline: Weak<FramePipeline>, mut state: SyncSignal<DioxusUiState>) {
     loop {
         let Some(pipeline) = pipeline.upgrade() else {
             return;
@@ -114,8 +116,9 @@ pub(super) fn frame_worker(pipeline: Weak<FramePipeline>, state: SyncSignal<Diox
             raw,
         } = packet;
         if let Some(frame_data_uri) = encode_frame(width, height, format, align, &raw) {
-            let mut state = state;
-            let mut state = state.write();
+            let Ok(mut state) = state.try_write() else {
+                return;
+            };
             state.width = width as i32;
             state.height = height as i32;
             state.frame_data_uri = Arc::from(frame_data_uri);
@@ -125,13 +128,6 @@ pub(super) fn frame_worker(pipeline: Weak<FramePipeline>, state: SyncSignal<Diox
             recycled.push(raw);
         }
     }
-}
-
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-#[derive(Default)]
-pub(super) struct FramePipeline {
-    pub(super) pending: Mutex<Option<FramePacket>>,
-    pub(super) recycled: Mutex<Vec<Vec<u8>>>,
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -173,10 +169,42 @@ impl FramePacket {
     }
 }
 
-#[cfg(all(test, not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn mobile_frame_worker_exits_with_a_pending_frame_after_ui_closes() {
+        let dom = VirtualDom::new(|| rsx! { div {} });
+        let state = dom.in_scope(ScopeId::ROOT, || {
+            SyncSignal::new_maybe_sync(DioxusUiState::default())
+        });
+        drop(dom);
+        let pipeline = Arc::new(FramePipeline {
+            pending: Mutex::new(Some(FramePacket {
+                width: 1,
+                height: 1,
+                format: ImageFormat::ABGR,
+                align: 1,
+                raw: vec![0, 0, 0, 255],
+            })),
+            ..Default::default()
+        });
+        let worker_pipeline = Arc::downgrade(&pipeline);
+        let (done, exited) = std::sync::mpsc::channel::<()>();
+        let worker = std::thread::spawn(move || {
+            frame_worker(worker_pipeline, state);
+            drop(done);
+        });
+        assert_eq!(
+            exited.recv_timeout(Duration::from_secs(5)),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected),
+            "frame worker did not exit after UI closed"
+        );
+        worker.join().unwrap();
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[test]
     fn webview_receives_latest_frame_with_its_original_stride() {
         let frames = FramePipeline::default();

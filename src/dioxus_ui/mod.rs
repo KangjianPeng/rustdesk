@@ -1,6 +1,6 @@
 //! Dioxus desktop and mobile frontend.
 
-mod app;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod chrome;
 mod common;
 mod components;

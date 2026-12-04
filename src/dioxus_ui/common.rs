@@ -32,15 +32,21 @@ pub(super) struct DioxusUiState {
     pub(super) two_factor_required: bool,
     pub(super) width: i32,
     pub(super) height: i32,
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     pub(super) viewport_left: f64,
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     pub(super) viewport_top: f64,
+    #[cfg(any(test, target_os = "android", target_os = "ios"))]
     pub(super) viewport_width: f64,
+    #[cfg(any(test, target_os = "android", target_os = "ios"))]
     pub(super) viewport_height: f64,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub(super) peer_name: String,
     #[cfg(any(target_os = "android", target_os = "ios"))]
     pub(super) chat: Arc<Vec<ChatMessage>>,
     pub(super) displays: Vec<DisplayInfo>,
     pub(super) current_display: i32,
+    #[cfg(any(test, target_os = "android", target_os = "ios"))]
     pub(super) frame_data_uri: Arc<str>,
 }
 
@@ -97,6 +103,7 @@ pub(super) fn ServiceStatus(status: ServiceStatusUi) -> Element {
 }
 
 #[derive(Clone, PartialEq)]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub(super) struct HelpCardData {
     pub(super) title: String,
     pub(super) message: String,
@@ -108,6 +115,7 @@ pub(super) struct HelpCardData {
     pub(super) dismissible: bool,
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
 pub(super) fn HelpCard(data: HelpCardData) -> Element {
     let mut dismissed = use_signal(|| false);
@@ -173,18 +181,10 @@ pub(super) fn HelpCard(data: HelpCardData) -> Element {
     }
 }
 
-fn translate_ui_text(text: String) -> String {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        crate::lang::translate(text)
-    }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    {
-        crate::lang::translate_locale(text, &hbb_common::config::LocalConfig::get_option("lang"))
-    }
-}
-
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub(super) fn current_help_cards() -> Vec<HelpCardData> {
+    use crate::lang::translate;
+
     let update_url = match crate::common::SOFTWARE_UPDATE_URL.lock() {
         Ok(update_url) => update_url.clone(),
         Err(error) => {
@@ -195,10 +195,10 @@ pub(super) fn current_help_cards() -> Vec<HelpCardData> {
     if !update_url.is_empty() {
         let version = crate::ui_interface::get_new_version();
         return vec![HelpCardData {
-            title: translate_ui_text("Status".to_owned()),
+            title: translate("Status".to_owned()),
             message: format!(
                 "{} ({version}).",
-                translate_ui_text(format!("new-version-of-{{{}}}-tip", crate::get_app_name()))
+                translate(format!("new-version-of-{{{}}}-tip", crate::get_app_name()))
             ),
             action: Some("Download".to_owned()),
             action_url: Some("https://rustdesk.com/download".to_owned()),
@@ -216,11 +216,11 @@ pub(super) fn current_help_cards() -> Vec<HelpCardData> {
             && crate::ui_interface::get_local_option("show-selinux-help-tip".to_owned()) != "N"
         {
             cards.push(HelpCardData {
-                title: translate_ui_text("Warning".to_owned()),
-                message: translate_ui_text("selinux_tip".to_owned()),
+                title: translate("Warning".to_owned()),
+                message: translate("selinux_tip".to_owned()),
                 action: None,
                 action_url: None,
-                help: Some(translate_ui_text("Help".to_owned())),
+                help: Some(translate("Help".to_owned())),
                 help_url: Some(
                     "https://rustdesk.com/docs/en/client/linux/#permissions-issue".to_owned(),
                 ),
@@ -230,11 +230,11 @@ pub(super) fn current_help_cards() -> Vec<HelpCardData> {
         }
         if crate::platform::linux::current_is_wayland() {
             cards.push(HelpCardData {
-                title: translate_ui_text("Warning".to_owned()),
-                message: translate_ui_text("wayland_experiment_tip".to_owned()),
+                title: translate("Warning".to_owned()),
+                message: translate("wayland_experiment_tip".to_owned()),
                 action: None,
                 action_url: None,
-                help: Some(translate_ui_text("Help".to_owned())),
+                help: Some(translate("Help".to_owned())),
                 help_url: Some(
                     "https://rustdesk.com/docs/en/client/linux/#x11-required".to_owned(),
                 ),
@@ -243,13 +243,11 @@ pub(super) fn current_help_cards() -> Vec<HelpCardData> {
             });
         } else if crate::platform::linux::is_login_wayland() {
             cards.push(HelpCardData {
-                title: translate_ui_text("Warning".to_owned()),
-                message: translate_ui_text(
-                    "Login screen using Wayland is not supported".to_owned(),
-                ),
+                title: translate("Warning".to_owned()),
+                message: translate("Login screen using Wayland is not supported".to_owned()),
                 action: None,
                 action_url: None,
-                help: Some(translate_ui_text("Help".to_owned())),
+                help: Some(translate("Help".to_owned())),
                 help_url: Some(
                     "https://rustdesk.com/docs/en/client/linux/#login-screen".to_owned(),
                 ),
