@@ -4,7 +4,7 @@ use crate::common::TEST_TIMEOUT_MS;
 use crate::ffmpeg::{init_av_log, AVHWDeviceType::*};
 
 use crate::{
-    common::DataFormat::*,
+    common::DataFormat::{self, *},
     ffmpeg::{AVHWDeviceType, AVPixelFormat},
     ffmpeg_ram::{
         ffmpeg_ram_decode, ffmpeg_ram_free_decoder, ffmpeg_ram_new_decoder, CodecInfo,
@@ -65,6 +65,17 @@ unsafe impl Send for Decoder {}
 unsafe impl Sync for Decoder {}
 
 impl Decoder {
+    pub fn sample_packets(format: DataFormat) -> Option<[&'static [u8]; 2]> {
+        // Each bundled Annex B clip contains two access units, starting with a keyframe.
+        let (clip, second_frame) = match format {
+            H264 => (crate::common::DATA_H264_1080P, 95_003),
+            H265 => (crate::common::DATA_H265_1080P, 33_805),
+            _ => return None,
+        };
+        let (first, second) = clip.split_at(second_frame);
+        Some([first, second])
+    }
+
     pub fn new(ctx: DecodeContext) -> Result<Self, ()> {
         init_av_log();
         unsafe {
@@ -256,9 +267,6 @@ impl Decoder {
         }
 
         let mut res = Vec::<CodecInfo>::new();
-        let buf264 = &crate::common::DATA_H264_1080P[..];
-        let buf265 = &crate::common::DATA_H265_1080P[..];
-
         for codec in codecs {
             // Skip if this format already exists in results
             if res
@@ -282,33 +290,28 @@ impl Decoder {
             match Decoder::new(c) {
                 Ok(mut decoder) => {
                     debug!("Decoder {} created successfully", codec.name);
-                    let data = match codec.format {
-                        H264 => buf264,
-                        H265 => buf265,
-                        _ => {
-                            log::error!("Unsupported format: {:?}, skipping", codec.format);
-                            continue;
-                        }
+                    let Some(packets) = Self::sample_packets(codec.format) else {
+                        continue;
                     };
-
                     let start = Instant::now();
-
-                    match decoder.decode(data) {
-                        Ok(_) => {
-                            let elapsed = start.elapsed().as_millis();
-
-                            if elapsed < TEST_TIMEOUT_MS as _ {
-                                debug!("Decoder {} test passed", codec.name);
-                                res.push(codec);
-                            } else {
-                                debug!(
-                                    "Decoder {} test failed - timeout: {}ms",
-                                    codec.name, elapsed
-                                );
+                    // HEVC may need input from a second GOP before the first frame is output.
+                    for packet in packets.into_iter().cycle().take(4) {
+                        match decoder.decode(packet) {
+                            Ok(frames) if !frames.is_empty() => {
+                                let elapsed = start.elapsed().as_millis();
+                                if elapsed < TEST_TIMEOUT_MS as _ {
+                                    debug!("Decoder {} test passed", codec.name);
+                                    res.push(codec);
+                                } else {
+                                    debug!("Decoder {} test timed out: {}ms", codec.name, elapsed);
+                                }
+                                break;
                             }
-                        }
-                        Err(err) => {
-                            debug!("Decoder {} test failed with error: {}", codec.name, err);
+                            Ok(_) => {}
+                            Err(err) => {
+                                debug!("Decoder {} test failed with error: {}", codec.name, err);
+                                break;
+                            }
                         }
                     }
                 }

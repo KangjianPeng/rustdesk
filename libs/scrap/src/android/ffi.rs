@@ -489,6 +489,16 @@ pub fn dioxus_app_files_dir() -> JniResult<String> {
     let mut env = vm.attach_current_thread()?;
     env.with_local_frame(4, |env| {
         let activity = unsafe { JObject::from_raw(context.context().cast()) };
+        #[cfg(feature = "hwcodec")]
+        match env.with_local_frame(16, |env| super::codec_info::detect(env, &activity)) {
+            Ok(infos) => *MEDIA_CODEC_INFOS.write().unwrap() = infos,
+            Err(error) => {
+                if env.exception_check()? {
+                    env.exception_clear()?;
+                }
+                eprintln!("Unable to query Android MediaCodec capabilities: {error}");
+            }
+        }
         let dir = env.call_method(activity, "getFilesDir", "()Ljava/io/File;", &[])?;
         let path = env.call_method(dir.l()?, "getAbsolutePath", "()Ljava/lang/String;", &[])?;
         Ok(env.get_string(&JString::from(path.l()?))?.into())

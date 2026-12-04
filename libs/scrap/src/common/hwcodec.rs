@@ -36,6 +36,10 @@ const MAX_VAAPI_BITRATE_KBPS: u32 = 8_000;
 pub const ERR_HEVC_POC: i32 = HwcodecErrno::HWCODEC_ERR_HEVC_COULD_NOT_FIND_POC as i32;
 
 fn should_fallback_to_software(info: &CodecInfo, error: i32, key_frame: bool) -> bool {
+    #[cfg(all(target_os = "android", feature = "dioxus-android"))]
+    if info.name.ends_with("_mediacodec") {
+        return key_frame && error != ERR_HEVC_POC;
+    }
     info.format == DataFormat::H265
         && info.hwdevice != hwcodec::ffmpeg::AVHWDeviceType::AV_HWDEVICE_TYPE_NONE
         && error != ERR_HEVC_POC
@@ -427,18 +431,27 @@ impl HwRamDecoder {
             return self
                 .software_decoder
                 .as_mut()
-                .ok_or_else(|| anyhow!("software H265 decoder is unavailable"))?
+                .ok_or_else(|| anyhow!("software decoder is unavailable"))?
                 .decode(data)
                 .map(|v| v.iter().map(|f| HwRamDecoderImage { frame: f }).collect())
-                .map_err(|e| anyhow!("software H265 decode failed: {e}"));
+                .map_err(|e| anyhow!("software decode failed: {e}"));
         }
         match self.decoder.decode(data) {
             Ok(v) => Ok(v.iter().map(|f| HwRamDecoderImage { frame: f }).collect()),
             Err(e) if should_fallback_to_software(&self.info, e, key_frame) => {
-                let Some(info) = CodecInfo::soft().h265 else {
+                let software = CodecInfo::soft();
+                let info = match self.info.format {
+                    DataFormat::H264 => software.h264,
+                    DataFormat::H265 => software.h265,
+                    _ => None,
+                };
+                let Some(info) = info else {
                     return Err(anyhow!(e));
                 };
-                log::warn!("H265 hardware decoder failed ({e}); falling back to software");
+                log::warn!(
+                    "{:?} hardware decoder failed ({e}); falling back to software",
+                    info.format
+                );
                 self.software_decoder = Some(
                     Decoder::new(DecodeContext {
                         name: info.name.clone(),
@@ -446,18 +459,16 @@ impl HwRamDecoder {
                         thread_count: codec_thread_num(16) as _,
                     })
                     .map_err(|_| {
-                        anyhow!(
-                        "failed to create software H265 decoder after hardware decode error: {e}"
-                    )
+                        anyhow!("failed to create software decoder after hardware decode error: {e}")
                     })?,
                 );
                 self.info = info;
                 self.software_decoder
                     .as_mut()
-                    .ok_or_else(|| anyhow!("software H265 decoder is unavailable"))?
+                    .ok_or_else(|| anyhow!("software decoder is unavailable"))?
                     .decode(data)
                     .map(|v| v.iter().map(|f| HwRamDecoderImage { frame: f }).collect())
-                    .map_err(|e| anyhow!("software H265 decode failed: {e}"))
+                    .map_err(|e| anyhow!("software decode failed: {e}"))
             }
             Err(e) => Err(anyhow!(e)),
         }
@@ -685,7 +696,7 @@ impl HwCodecConfig {
         #[cfg(target_os = "android")]
         {
             let info = crate::android::ffi::get_codec_info();
-            log::info!("all codec info: {info:?}");
+            log::trace!("all codec info: {info:?}");
             struct T {
                 name_prefix: &'static str,
                 data_format: DataFormat,
@@ -701,14 +712,29 @@ impl HwCodecConfig {
                 },
             ];
             let mut e = vec![];
+            #[cfg(feature = "dioxus-android")]
+            let mut decoders = vec![];
             if let Some(info) = info {
                 ts.iter().for_each(|t| {
+                    let mime = get_mime_type(t.data_format);
+                    #[cfg(feature = "dioxus-android")]
+                    if info
+                        .codecs
+                        .iter()
+                        .any(|c| !c.is_encoder && c.hw == Some(true) && c.mime_type == mime)
+                    {
+                        decoders.push(CodecInfo {
+                            name: format!("{}_mediacodec", t.name_prefix),
+                            format: t.data_format,
+                            ..CodecInfo::default()
+                        });
+                    }
                     let codecs: Vec<_> = info
                         .codecs
                         .iter()
                         .filter(|c| {
                             c.is_encoder
-                                && c.mime_type.as_str() == get_mime_type(t.data_format)
+                                && c.mime_type == mime
                                 && c.nv12
                                 && c.hw == Some(true) //only use hardware codec
                         })
@@ -741,9 +767,11 @@ impl HwCodecConfig {
                     }
                 });
             }
-            log::debug!("e: {e:?}");
+            log::trace!("Android codec encoders: {e:?}");
             HwCodecConfig {
                 ram_encode: e,
+                #[cfg(feature = "dioxus-android")]
+                ram_decode: decoders,
                 ..Default::default()
             }
         }

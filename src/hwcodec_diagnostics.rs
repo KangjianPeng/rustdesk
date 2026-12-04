@@ -228,7 +228,7 @@ fn diagnostics_json() -> String {
     not(any(target_os = "android", target_os = "ios"))
 ))]
 fn benchmark_json() -> String {
-    use hwcodec::common::DataFormat;
+    use hwcodec::{common::DataFormat, ffmpeg_ram::decode::Decoder};
     use scrap::hwcodec::HwCodecConfig;
     use scrap::{
         codec::{EncoderApi, EncoderCfg, BR_BALANCED},
@@ -332,16 +332,10 @@ fn benchmark_json() -> String {
                 "dynamic desktop stream",
             ),
             None => {
-                let data: &[u8] = match info.format {
-                    DataFormat::H264 => {
-                        include_bytes!("../third_party/hwcodec-vendor/src/res/1080p.h264")
-                    }
-                    DataFormat::H265 => {
-                        include_bytes!("../third_party/hwcodec-vendor/src/res/1080p.h265")
-                    }
-                    _ => continue,
+                let Some(packets) = Decoder::sample_packets(info.format) else {
+                    continue;
                 };
-                (vec![data], ITERATIONS, "embedded sample repeated")
+                (packets.to_vec(), ITERATIONS, "embedded sample repeated")
             }
         };
         let mut result = backend_entry(info, "decode", is_hardware_decoder(info));
@@ -372,6 +366,9 @@ fn benchmark_json() -> String {
                         break;
                     }
                 }
+                if frames == 0 && error.is_none() {
+                    error = Some("No decoded frames".to_owned());
+                }
                 let elapsed = start.elapsed().as_secs_f64();
                 result["frames"] = json!(frames);
                 result["fps"] = json!(frames as f64 / elapsed.max(f64::EPSILON));
@@ -401,7 +398,12 @@ fn benchmark_json() -> String {
 #[cfg(all(test, feature = "hwcodec"))]
 mod tests {
     use super::{active_decoder, backend_name, is_hardware_encoder};
-    use hwcodec::ffmpeg::AVHWDeviceType;
+    use hwcodec::{
+        common::DataFormat,
+        ffmpeg::AVHWDeviceType,
+        ffmpeg_ram::{decode::Decoder, CodecInfo},
+    };
+    use scrap::hwcodec::HwRamDecoder;
 
     #[test]
     fn identifies_x265_as_software() {
@@ -427,10 +429,25 @@ mod tests {
 
     #[test]
     fn uses_software_decoder_when_hardware_is_unavailable() {
-        let software = hwcodec::ffmpeg_ram::CodecInfo::soft();
+        let software = CodecInfo::soft();
         let selected = active_decoder(true, None, software.h265.as_ref());
 
         assert_eq!(selected.map(|info| info.name.as_str()), Some("hevc"));
+    }
+
+    #[test]
+    fn hevc_sample_outputs_frames_after_decoder_warmup() {
+        let info = CodecInfo::soft().h265.expect("software HEVC decoder");
+        let mut decoder = HwRamDecoder::new_with_info(info).expect("open HEVC decoder");
+        let packets = Decoder::sample_packets(DataFormat::H265).expect("HEVC sample");
+        let mut frames = 0;
+        for packet in packets.into_iter().cycle().take(4) {
+            frames += decoder
+                .decode_without_fallback(packet)
+                .expect("decoder accepts valid input even while buffering frames")
+                .len();
+        }
+        assert!(frames > 0);
     }
 }
 

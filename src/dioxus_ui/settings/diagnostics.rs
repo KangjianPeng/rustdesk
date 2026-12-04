@@ -4,23 +4,27 @@ use registry::ui::{
     badge::{Badge, BadgeVariant},
     table::{Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableWrapper},
 };
-use serde_json::{json, Value};
+use serde_json::Value;
 
-fn codec_rows(diagnostics: &Value, benchmark: &Value, operation: &str) -> Vec<Value> {
-    let backends = diagnostics["backends"].as_array();
+fn codec_rows(
+    backends: &[Value],
+    benchmark: &Value,
+    operation: &str,
+) -> (Vec<Value>, Vec<&'static str>) {
     let results = benchmark["results"].as_array();
     let mut rows = Vec::new();
+    let mut unsupported = Vec::new();
     for codec in ["H264", "H265", "VP8", "VP9", "AV1"] {
-        let mut entries: Vec<_> = backends
-            .into_iter()
-            .flatten()
-            .filter(|entry| entry["codec"] == codec && entry["operation"] == operation)
+        let start = rows.len();
+        for mut entry in backends
+            .iter()
+            .filter(|entry| {
+                entry["codec"] == codec
+                    && entry["operation"] == operation
+                    && entry["available"] == true
+            })
             .cloned()
-            .collect();
-        if entries.is_empty() {
-            entries.push(json!({ "codec": codec, "operation": operation, "available": false }));
-        }
-        for mut entry in entries {
+        {
             if let Some(result) = results.into_iter().flatten().find(|result| {
                 ["codec", "operation", "name", "backend", "hardware"]
                     .iter()
@@ -30,8 +34,11 @@ fn codec_rows(diagnostics: &Value, benchmark: &Value, operation: &str) -> Vec<Va
             }
             rows.push(entry);
         }
+        if rows.len() == start {
+            unsupported.push(codec);
+        }
     }
-    rows
+    (rows, unsupported)
 }
 
 #[component]
@@ -39,11 +46,9 @@ pub(crate) fn CodecDiagnostics(state: SyncSignal<CodecUiState>) -> Element {
     let snapshot = state.read().clone();
     let diagnostics = serde_json::from_str::<Value>(&snapshot.diagnostics).unwrap_or(Value::Null);
     let benchmark = serde_json::from_str::<Value>(&snapshot.benchmark).unwrap_or(Value::Null);
-    let acceleration = if diagnostics["enabled"] == true {
-        "enabled"
-    } else {
-        "disabled"
-    };
+    let backends = diagnostics["backends"]
+        .as_array()
+        .filter(|_| diagnostics["ok"] != false && diagnostics["error"].is_null());
     let busy = snapshot.loading || snapshot.benchmarking;
     rsx! {
         Card { css_class: "mt-4 w-full min-w-0 max-w-[960px] px-4",
@@ -76,24 +81,42 @@ pub(crate) fn CodecDiagnostics(state: SyncSignal<CodecUiState>) -> Element {
                     }, if snapshot.benchmarking { {tr("Testing...")} } else { {tr("Test performance")} } }
                 }
             }
-            p { class: "text-xs text-muted-foreground",
-                "{tr(\"Platform\")}: {std::env::consts::OS} · {tr(\"Hardware acceleration\")}: {tr(acceleration)}"
+            if let Some(enabled) = diagnostics["enabled"].as_bool() {
+                {
+                    let acceleration = tr(if enabled { "enabled" } else { "disabled" });
+                    rsx! { p { class: "text-xs text-muted-foreground",
+                        "{tr(\"Hardware acceleration\")}: {acceleration}"
+                    } }
+                }
             }
             if snapshot.loading { p { role: "status", class: "text-sm text-muted-foreground", {tr("Detecting codec backends...")} } }
-            for (operation, title) in [("encode", "Encoders"), ("decode", "Decoders")] {
-                section { class: "min-w-0 space-y-3", aria_label: tr(title),
-                    h3 { class: "text-sm font-medium", {tr(title)} }
-                    TableWrapper { class: "mobile-codec-table max-h-none",
-                        Table {
-                            class: "min-w-[600px]",
-                            TableHeader { TableRow {
-                                for label in ["Codec format", "Support", "Backend", "Performance"] {
-                                    TableHead { class: "px-3", {tr(label)} }
+            if let Some(backends) = backends {
+                for (operation, title) in [("encode", "Encoders"), ("decode", "Decoders")] {
+                    {
+                        let (rows, unsupported) = codec_rows(backends, &benchmark, operation);
+                        rsx! {
+                            section { class: "mobile-codec-table min-w-0 space-y-2", aria_label: tr(title),
+                                h3 { class: "text-sm font-medium", {tr(title)} }
+                                if !rows.is_empty() {
+                                    TableWrapper { class: "max-h-none",
+                                        Table {
+                                            TableHeader { TableRow {
+                                                for label in ["Codec format", "Support", "Backend", "Performance"] {
+                                                    TableHead { class: "px-3", {tr(label)} }
+                                                }
+                                            } }
+                                            TableBody {
+                                                for entry in rows {
+                                                    CodecBackend { entry, testing: snapshot.benchmarking }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
-                            } }
-                            TableBody {
-                                for entry in codec_rows(&diagnostics, &benchmark, operation) {
-                                    CodecBackend { entry, testing: snapshot.benchmarking, loading: snapshot.loading }
+                                if !snapshot.loading && !unsupported.is_empty() {
+                                    p { class: "text-xs text-muted-foreground",
+                                        "{tr(\"Unsupported\")}: {unsupported.join(\", \")}"
+                                    }
                                 }
                             }
                         }
@@ -114,22 +137,13 @@ pub(crate) fn CodecDiagnostics(state: SyncSignal<CodecUiState>) -> Element {
 }
 
 #[component]
-fn CodecBackend(entry: Value, testing: bool, loading: bool) -> Element {
-    let available = entry["available"] == true;
-    let name = entry["name"].as_str().unwrap_or("—");
-    let backend = entry["backend"].as_str().unwrap_or("—");
-    let (support, badge_variant, badge_class) = if loading && !available {
-        ("Detecting...", BadgeVariant::Muted, "")
-    } else if !available {
-        (
-            "Unsupported",
-            BadgeVariant::Outline,
-            "border-destructive/30 bg-destructive/10 text-destructive",
-        )
-    } else if entry["hardware"] == true {
-        ("Hardware", BadgeVariant::Success, "")
+fn CodecBackend(entry: Value, testing: bool) -> Element {
+    let name = entry["name"].as_str().unwrap_or_default();
+    let backend = entry["backend"].as_str().unwrap_or(name);
+    let (support, badge_variant) = if entry["hardware"] == true {
+        ("Hardware", BadgeVariant::Success)
     } else {
-        ("Software", BadgeVariant::Info, "")
+        ("Software", BadgeVariant::Info)
     };
     let result = &entry["performance"];
     let error = result["error"].as_str();
@@ -138,53 +152,41 @@ fn CodecBackend(entry: Value, testing: bool, loading: bool) -> Element {
         .filter(|fps| fps.is_finite() && *fps > 0.0)
         .zip(result["frames"].as_u64().filter(|frames| *frames > 0))
         .zip(result["duration_ms"].as_f64());
-    let peak_throughput = tr("Peak throughput");
-    let performance = if !available {
-        "—".to_owned()
-    } else if testing {
-        tr("Testing...")
-    } else if error.is_some() {
-        tr("Failed")
+    let performance = if testing || result.is_null() {
+        None
+    } else if let Some(error) = error {
+        Some(tr(error))
     } else if let Some(((fps, frames), duration)) = metrics {
-        format!(
-            "{peak_throughput}: {fps:.1} FPS · {:.2} {}",
+        Some(format!(
+            "{fps:.1} FPS · {:.2} {}",
             duration / frames as f64,
             tr("ms/frame")
-        )
-    } else if !result.is_null() {
-        tr("No frames produced")
+        ))
     } else {
-        tr("Not tested")
+        Some(tr("No frames produced"))
     };
     rsx! {
         TableRow {
-            TableCell { class: "p-3 font-medium",
-                span { class: "mobile-codec-label", {tr("Codec format")} }
+            TableCell { class: "px-3 py-2 font-medium",
                 span { "{entry[\"codec\"].as_str().unwrap_or_default()}" }
             }
-            TableCell { class: "p-3",
-                span { class: "mobile-codec-label", {tr("Support")} }
-                Badge { variant: badge_variant, class: "whitespace-nowrap {badge_class}", {tr(support)} }
+            TableCell { class: "px-3 py-2",
+                Badge { variant: badge_variant, class: "whitespace-nowrap", {tr(support)} }
             }
-            TableCell { class: "p-3",
-                span { class: "mobile-codec-label", {tr("Backend")} }
-                div { class: "flex min-w-0 flex-col gap-1",
+            TableCell { class: "px-3 py-2 [overflow-wrap:anywhere]",
+                div { class: "flex flex-col",
                     span { "{backend}" }
-                    if available && name != backend {
+                    if !name.is_empty() && name != backend {
                         span { class: "text-xs text-muted-foreground", "{name}" }
                     }
                 }
             }
-            TableCell { class: "w-[220px] p-3 tabular-nums",
-                span { class: "mobile-codec-label", {tr("Performance")} }
-                div { class: "flex min-w-0 flex-col gap-1",
-                    span { class: "whitespace-nowrap", "{performance}" }
-                    if !testing {
-                        if let Some(error) = error {
-                            span { class: "max-w-[220px] text-xs text-destructive [overflow-wrap:anywhere]", {tr(error)} }
-                        } else if result["test_stream"] == "embedded sample repeated" {
-                            span { class: "text-xs text-muted-foreground", {tr("Repeated test clip")} }
-                        }
+            TableCell { class: "px-3 py-2 tabular-nums [overflow-wrap:anywhere]",
+                if let Some(performance) = performance {
+                    span {
+                        class: if error.is_some() { "text-xs text-destructive" },
+                        title: (error.is_none() && result["test_stream"] == "embedded sample repeated").then(|| tr("Repeated test clip")),
+                        "{performance}"
                     }
                 }
             }
@@ -195,6 +197,7 @@ fn CodecBackend(entry: Value, testing: bool, loading: bool) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn lists_encoders_decoders_and_matches_performance_to_each_backend() {
@@ -208,33 +211,23 @@ mod tests {
             {"codec":"H264", "operation":"decode", "name":"h264", "backend":"VA-API", "hardware":true, "frames":24, "fps":120.0, "duration_ms":200.0},
             {"codec":"VP8", "operation":"encode", "name":"libvpx", "backend":"libvpx", "hardware":false, "error":"Test encoder error"}
         ]});
-        let encode = codec_rows(&diagnostics, &benchmark, "encode");
-        let decode = codec_rows(&diagnostics, &benchmark, "decode");
+        let backends = diagnostics["backends"].as_array().unwrap();
+        let (encode, unsupported) = codec_rows(backends, &benchmark, "encode");
+        let (decode, _) = codec_rows(backends, &benchmark, "decode");
         assert!(encode[0]["performance"].is_null());
         assert_eq!(decode[0]["performance"]["fps"], 120.0);
         assert!(decode[1]["performance"].is_null());
-        assert_eq!(encode[1]["codec"], "H265");
-        assert_eq!(encode[1]["available"], false);
-        assert_eq!(encode[2]["performance"]["error"], "Test encoder error");
+        assert_eq!(unsupported, ["H265", "VP9", "AV1"]);
+        assert_eq!(encode[1]["performance"]["error"], "Test encoder error");
     }
 
-    #[test]
-    fn renders_support_and_performance_in_the_lists() {
-        fn fixture() -> Element {
-            let state = use_signal_sync(|| CodecUiState {
-                diagnostics: Arc::from(
-                    r#"{"enabled":true,"backends":[{"codec":"H264","operation":"decode","name":"h264","backend":"VA-API","hardware":true,"available":true},{"codec":"VP8","operation":"decode","name":"libvpx","backend":"libvpx","hardware":false,"available":true}]}"#,
-                ),
-                benchmark: Arc::from(
-                    r#"{"ok": true,"results":[{"codec":"H264","operation":"decode","name":"h264","backend":"VA-API","hardware":true,"frames":24,"fps":120.0,"duration_ms":200.0}]}"#,
-                ),
-                ..Default::default()
-            });
+    fn rendered_text(initial: CodecUiState) -> String {
+        fn fixture(initial: CodecUiState) -> Element {
+            let state = use_signal_sync(|| initial);
             rsx! { CodecDiagnostics { state } }
         }
-        let mut dom = VirtualDom::new(fixture);
-        let mutations = dom.rebuild_to_vec();
-        let text = mutations
+        VirtualDom::new_with_props(fixture, initial)
+            .rebuild_to_vec()
             .edits
             .iter()
             .filter_map(|edit| match edit {
@@ -242,7 +235,20 @@ mod tests {
                 _ => None,
             })
             .collect::<Vec<_>>()
-            .join("\n");
+            .join("\n")
+    }
+
+    #[test]
+    fn renders_compact_codec_and_benchmark_results() {
+        let text = rendered_text(CodecUiState {
+            diagnostics: Arc::from(
+                r#"{"enabled":true,"backends":[{"codec":"H264","operation":"decode","name":"h264","backend":"VA-API","hardware":true,"available":true},{"codec":"H264","operation":"decode","name":"h264","backend":"NVDEC","hardware":true,"available":true},{"codec":"VP8","operation":"decode","name":"libvpx","backend":"libvpx","hardware":false,"available":true}]}"#,
+            ),
+            benchmark: Arc::from(
+                r#"{"ok":true,"results":[{"codec":"H264","operation":"decode","name":"h264","backend":"VA-API","hardware":true,"frames":24,"fps":120.0,"duration_ms":200.0},{"codec":"H264","operation":"decode","name":"h264","backend":"NVDEC","hardware":true,"error":"Cannot create decoder"}]}"#,
+            ),
+            ..Default::default()
+        });
         for expected in [
             "Encoders",
             "Decoders",
@@ -250,10 +256,36 @@ mod tests {
             "Hardware",
             "Software",
             "Unsupported",
-            "Peak throughput: 120.0 FPS · 8.33 ms/frame",
+            "120.0 FPS · 8.33 ms/frame",
+            "Cannot create decoder",
+            "H265, VP9, AV1",
         ] {
             assert!(text.contains(expected), "Missing {expected}: {text}");
         }
-        assert!(text.find("Support").unwrap() < text.find("Backend").unwrap());
+        for redundant in ["Platform:", "Peak throughput:", "Not tested", "—"] {
+            assert!(!text.contains(redundant), "Unexpected {redundant}: {text}");
+        }
+        assert_eq!(text.lines().filter(|label| *label == "Support").count(), 1);
+        assert_eq!(text.lines().filter(|label| *label == "Backend").count(), 1);
+    }
+
+    #[test]
+    fn does_not_label_unknown_codec_support_as_unsupported() {
+        for (loading, diagnostics, expected) in [
+            (true, r#"{"backends":[]}"#, "Detecting codec backends..."),
+            (
+                false,
+                r#"{"ok":false,"error":"Detection failed","backends":[]}"#,
+                "Detection failed",
+            ),
+        ] {
+            let text = rendered_text(CodecUiState {
+                diagnostics: Arc::from(diagnostics),
+                loading,
+                ..Default::default()
+            });
+            assert!(text.contains(expected), "Missing {expected}: {text}");
+            assert!(!text.contains("Unsupported"), "Unexpected label: {text}");
+        }
     }
 }

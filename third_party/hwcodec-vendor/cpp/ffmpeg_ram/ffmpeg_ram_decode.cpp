@@ -3,12 +3,18 @@
 
 extern "C" {
 #include <libavcodec/avcodec.h>
+#ifdef __ANDROID__
+#include <libavcodec/bsf.h>
+#endif
 #include <libavutil/log.h>
 #include <libavutil/opt.h>
 #include <libavutil/pixdesc.h>
 }
 
 #include <memory>
+#ifdef __ANDROID__
+#include <cstring>
+#endif
 #include <stdbool.h>
 
 #define LOG_MODULE "FFMPEG_RAM_DEC"
@@ -146,6 +152,11 @@ public:
       return -1;
     }
 
+#ifdef __ANDROID__
+    // MediaCodec needs the dimensions carried by the first access unit.
+    if (is_mediacodec())
+      return 0;
+#endif
     if ((ret = avcodec_open2(c_, codec, NULL)) != 0) {
       LOG_ERROR(std::string("avcodec_open2 failed, ret = ") + av_err2str(ret));
       return -1;
@@ -165,10 +176,24 @@ public:
     LOG_DEBUG(std::string("delay DI: in:") + in_ + " out:" + out_);
 #endif
 
-    if (!data || !length) {
+    if (!data || length <= 0) {
       LOG_ERROR(std::string("illegal decode parameter"));
       return -1;
     }
+#ifdef __ANDROID__
+    if (is_mediacodec() && !avcodec_is_open(c_)) {
+      ret = av_new_packet(pkt_, length);
+      if (ret < 0)
+        return ret;
+      std::memcpy(pkt_->data, data, length);
+      ret = open_mediacodec();
+      if (ret < 0) {
+        av_packet_unref(pkt_);
+        return ret;
+      }
+      return do_decode(obj);
+    }
+#endif
     pkt_->data = (uint8_t *)data;
     pkt_->size = length;
     ret = do_decode(obj);
@@ -176,6 +201,78 @@ public:
   }
 
 private:
+#ifdef __ANDROID__
+  bool is_mediacodec() const {
+    return name_ == "h264_mediacodec" || name_ == "hevc_mediacodec";
+  }
+
+  int set_mediacodec_extradata() {
+    const auto *filter = av_bsf_get_by_name("extract_extradata");
+    if (!filter)
+      return AVERROR_BSF_NOT_FOUND;
+    AVBSFContext *bsf = nullptr;
+    int ret = av_bsf_alloc(filter, &bsf);
+    if (ret < 0)
+      return ret;
+    bsf->par_in->codec_type = AVMEDIA_TYPE_VIDEO;
+    bsf->par_in->codec_id = c_->codec_id;
+    AVPacket *packet = av_packet_clone(pkt_);
+    if (!packet) {
+      ret = AVERROR(ENOMEM);
+    } else if ((ret = av_bsf_init(bsf)) == 0 &&
+               (ret = av_bsf_send_packet(bsf, packet)) == 0 &&
+               (ret = av_bsf_receive_packet(bsf, packet)) == 0) {
+      size_t size = 0;
+      const auto *data = av_packet_get_side_data(packet, AV_PKT_DATA_NEW_EXTRADATA, &size);
+      if (!data || !size) {
+        ret = AVERROR_INVALIDDATA;
+      } else {
+        av_freep(&c_->extradata);
+        c_->extradata_size = 0;
+        c_->extradata = (uint8_t *)av_mallocz(size + AV_INPUT_BUFFER_PADDING_SIZE);
+        if (c_->extradata) {
+          std::memcpy(c_->extradata, data, size);
+          c_->extradata_size = static_cast<int>(size);
+        } else {
+          ret = AVERROR(ENOMEM);
+        }
+      }
+    }
+    av_packet_free(&packet);
+    av_bsf_free(&bsf);
+    return ret;
+  }
+
+  int open_mediacodec() {
+    auto *parser = av_parser_init(c_->codec_id);
+    if (!parser)
+      return AVERROR(ENOMEM);
+    parser->flags |= PARSER_FLAG_COMPLETE_FRAMES;
+    uint8_t *parsed = nullptr;
+    int size = 0;
+    int ret = av_parser_parse2(parser, c_, &parsed, &size, pkt_->data, pkt_->size,
+                               AV_NOPTS_VALUE, AV_NOPTS_VALUE, 0);
+    c_->width = parser->width;
+    c_->height = parser->height;
+    av_parser_close(parser);
+    if (ret < 0 || c_->width <= 0 || c_->height <= 0) {
+      LOG_ERROR(std::string("Missing video dimensions for MediaCodec"));
+      return AVERROR_INVALIDDATA;
+    }
+    // Pass the parameter sets as codec-specific data during configuration.
+    ret = set_mediacodec_extradata();
+    if (ret < 0) {
+      LOG_ERROR(std::string("Missing or invalid MediaCodec parameter sets, ret = ") + av_err2str(ret));
+      return ret;
+    }
+    ret = avcodec_open2(c_, c_->codec, nullptr);
+    if (ret < 0) {
+      LOG_ERROR(std::string("Opening MediaCodec failed, ret = ") + av_err2str(ret));
+    }
+    return ret;
+  }
+#endif
+
 #ifdef __linux__
   static AVPixelFormat get_hw_format(AVCodecContext *ctx,
                                     const AVPixelFormat *formats) {
@@ -203,17 +300,17 @@ private:
   int do_decode(const void *obj) {
     int ret;
     AVFrame *tmp_frame = NULL;
-    bool decoded = false;
-
     ret = avcodec_send_packet(c_, pkt_);
     if (ret < 0) {
       LOG_ERROR(std::string("avcodec_send_packet failed, ret = ") + av_err2str(ret));
-      return ret;
+      goto _exit;
     }
-    auto start = util::now();
-    while (ret >= 0 && util::elapsed_ms(start) < ENCODE_TIMEOUT_MS) {
+    for (auto start = util::now(); util::elapsed_ms(start) < ENCODE_TIMEOUT_MS;) {
       if ((ret = avcodec_receive_frame(c_, frame_)) != 0) {
-        if (ret != AVERROR(EAGAIN)) {
+        // The packet was accepted; a delayed frame is not a decode error.
+        if (ret == AVERROR(EAGAIN)) {
+          ret = 0;
+        } else {
           LOG_ERROR(std::string("avcodec_receive_frame failed, ret = ") + av_err2str(ret));
         }
         goto _exit;
@@ -222,6 +319,7 @@ private:
       if (hwaccel_) {
         if (!frame_->hw_frames_ctx) {
           LOG_ERROR(std::string("hw_frames_ctx is NULL"));
+          ret = AVERROR(EINVAL);
           goto _exit;
         }
         if ((ret = av_hwframe_transfer_data(sw_frame_, frame_, 0)) < 0) {
@@ -234,7 +332,6 @@ private:
       } else {
         tmp_frame = frame_;
       }
-      decoded = true;
 #ifdef CFG_PKG_TRACE
       out_++;
       LOG_DEBUG(std::string("delay DO: in:") + in_ + " out:" + out_);
@@ -251,7 +348,7 @@ private:
     }
   _exit:
     av_packet_unref(pkt_);
-    return decoded ? 0 : -1;
+    return ret;
   }
 
   bool check_support() {
