@@ -1,7 +1,8 @@
 use super::super::prelude::*;
 use super::super::session::{ChatMessage, InputGeometry};
 use icons::{
-    ArrowLeft, ChevronDown, ChevronUp, Ellipsis, Hand, Keyboard, MessageSquare, MousePointer2,
+    ArrowLeft, ChevronDown, ChevronRight, ChevronUp, Ellipsis, Hand, Keyboard, MessageSquare,
+    MousePointer2, Send, Smartphone,
 };
 use std::{
     cell::Cell,
@@ -15,6 +16,16 @@ struct MobileTab {
     label: &'static str,
     icon: UiIconName,
 }
+
+const ANDROID_SETTINGS: [(&str, &str, UiIconName); 7] = [
+    ("settings:general", "General", UiIconName::Settings),
+    ("settings:security", "Security", UiIconName::Shield),
+    ("settings:network", "Network", UiIconName::Network),
+    ("settings:display", "Display", UiIconName::Monitor),
+    ("settings:codec", "Codec", UiIconName::Cpu),
+    ("settings:account", "Account", UiIconName::User),
+    ("settings:about", "About", UiIconName::Info),
+];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum MobileTouchGesture {
@@ -38,10 +49,34 @@ pub fn MobileHome() -> Element {
     let home_tab = initial_tab.clone();
     let mut selected_tab = use_signal(|| initial_tab);
     let connected = state.ui_state.read().connected;
+    let android = cfg!(target_os = "android");
+    let current_tab = selected_tab();
+    let settings_detail = if android && current_tab == "settings" {
+        let page = state.active_page.read();
+        ANDROID_SETTINGS
+            .iter()
+            .find(|(id, _, _)| *id == page.as_str())
+    } else {
+        None
+    };
+    let title = settings_detail
+        .map(|(_, label, _)| *label)
+        .or_else(|| {
+            tabs.iter()
+                .find(|tab| tab.id == current_tab)
+                .map(|tab| tab.label)
+        })
+        .unwrap_or("RustDesk");
+    let page_key = if android {
+        settings_detail.map_or(current_tab.as_str(), |(id, _, _)| *id)
+    } else {
+        "mobile-page"
+    };
     rsx! {
         document::Stylesheet { href: asset!("/assets/mobile.css") }
         div {
             class: "mobile-shell flex min-h-0 w-full flex-col overflow-hidden bg-background text-foreground",
+            class: if android && !connected { "mobile-android" } else { "" },
             tabindex: "0",
             onkeydown: move |event: KeyboardEvent| {
                 if event.key() != Key::Escape {
@@ -50,6 +85,9 @@ pub fn MobileHome() -> Element {
                 if connected {
                     event.prevent_default();
                     close_mobile_session(state);
+                } else if settings_detail.is_some() {
+                    event.prevent_default();
+                    state.active_page.set("home".to_owned());
                 } else if selected_tab() != home_tab {
                     event.prevent_default();
                     selected_tab.set(home_tab.clone());
@@ -58,35 +96,74 @@ pub fn MobileHome() -> Element {
             if connected {
                 MobileRemotePage {}
             } else {
-                if selected_tab() == "chat" {
+                if current_tab == "chat" {
                     MobileChatPage {}
                 } else {
-                    header { class: "mobile-header flex shrink-0 items-center justify-center border-b border-border bg-card px-4",
-                        h1 { class: "max-w-full truncate text-base font-semibold", {tr("RustDesk")} }
+                    if android {
+                        header { class: "mobile-header android-app-bar",
+                            div { class: "android-app-bar-inner",
+                                if settings_detail.is_some() {
+                                    Button {
+                                        css_class: "mobile-icon-button android-back", variant: ButtonVariant::Ghost,
+                                        title: "Back", aria_label: "Back",
+                                        onclick: move |_| state.active_page.set("home".to_owned()),
+                                        ArrowLeft { class: "size-5" }
+                                    }
+                                } else if current_tab == "connection" {
+                                    img { class: "android-brand-icon", src: asset!("/res/dioxus/icon.svg"), alt: "" }
+                                }
+                                h1 { class: "truncate", {tr(if current_tab == "connection" { "RustDesk" } else { title })} }
+                            }
+                        }
+                    } else {
+                        header { class: "mobile-header flex shrink-0 items-center justify-center border-b border-border bg-card px-4",
+                            h1 { class: "max-w-full truncate text-base font-semibold", {tr("RustDesk")} }
+                        }
                     }
-                    main { class: if selected_tab() == "settings" { "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" } else { "min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain" },
-                        match selected_tab().as_str() {
-                            "connection" => rsx! { MobileConnectionPage {} },
-                            "share" => rsx! { MobileSharePage {} },
-                            _ => rsx! { MobileSettingsPage {} },
+                    for page_key in std::iter::once(page_key) {
+                        main {
+                            key: "{page_key}",
+                            class: if !android && current_tab == "settings" { "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" } else { "min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain" },
+                            match current_tab.as_str() {
+                                "connection" => rsx! { MobileConnectionPage {} },
+                                "share" => rsx! { MobileSharePage {} },
+                                "settings" if android => rsx! { AndroidSettingsPage { page: settings_detail.map(|(id, _, _)| *id) } },
+                                _ => rsx! { MobileSettingsPage {} },
+                            }
                         }
                     }
                 }
-                nav { class: "mobile-nav grid shrink-0 border-t border-border bg-card", style: "grid-template-columns: repeat({tab_count}, minmax(0, 1fr))", aria_label: tr("Main navigation"),
-                    for tab in tabs.iter().copied() {
-                        Button {
-                            key: "mobile-tab-{tab.id}",
-                            css_class: if selected_tab() == tab.id { "mobile-nav-button bg-accent text-primary" } else { "mobile-nav-button text-muted-foreground" },
-                            variant: ButtonVariant::Ghost,
-                            aria_label: tab.label,
-                            onclick: move |_| {
-                                selected_tab.set(tab.id.to_owned());
-                                if tab.id == "settings" && !state.active_page.peek().starts_with("settings:") {
-                                    state.active_page.set("settings:general".to_owned());
+                if settings_detail.is_none() {
+                    nav { class: "mobile-nav grid shrink-0 border-t border-border bg-card", style: "grid-template-columns: repeat({tab_count}, minmax(0, 1fr))", aria_label: tr("Main navigation"),
+                        for tab in tabs.iter().copied() {
+                            if android {
+                                button {
+                                    key: "mobile-tab-{tab.id}",
+                                    r#type: "button",
+                                    class: "android-nav-item",
+                                    aria_current: if current_tab == tab.id { "page" } else { "false" },
+                                    onclick: move |_| selected_tab.set(tab.id.to_owned()),
+                                    span { class: "android-nav-icon", aria_hidden: "true",
+                                        UiIcon { icon: tab.icon }
+                                    }
+                                    span { class: "android-nav-label", {tr(tab.label)} }
                                 }
-                            },
-                            UiIcon { icon: tab.icon }
-                            span { {tr(tab.label)} }
+                            } else {
+                                Button {
+                                    key: "mobile-tab-{tab.id}",
+                                    css_class: if current_tab == tab.id { "mobile-nav-button bg-accent text-primary" } else { "mobile-nav-button text-muted-foreground" },
+                                    variant: ButtonVariant::Ghost,
+                                    aria_label: tab.label,
+                                    onclick: move |_| {
+                                        selected_tab.set(tab.id.to_owned());
+                                        if tab.id == "settings" && !state.active_page.peek().starts_with("settings:") {
+                                            state.active_page.set("settings:general".to_owned());
+                                        }
+                                    },
+                                    UiIcon { icon: tab.icon }
+                                    span { {tr(tab.label)} }
+                                }
+                            }
                         }
                     }
                 }
@@ -103,7 +180,11 @@ fn mobile_tabs(incoming_only: bool, outgoing_only: bool) -> Vec<MobileTab> {
         tabs.push(MobileTab {
             id: "connection",
             label: "Connection",
-            icon: UiIconName::History,
+            icon: if cfg!(target_os = "android") {
+                UiIconName::Monitor
+            } else {
+                UiIconName::History
+            },
         });
     }
     #[cfg(target_os = "android")]
@@ -140,24 +221,55 @@ fn MobileConnectionPage() -> Element {
         .collect::<Vec<_>>();
     sort_peer_cards(&mut peers, &(state.peer_tab)(), &(state.peer_sort)());
     let mut peer_tab = state.peer_tab;
+    let android = cfg!(target_os = "android");
 
     rsx! {
         div { class: "mobile-page flex flex-col gap-4",
-            div { class: "flex items-center gap-2",
-                Input {
-                    css_class: "h-12 min-w-0 flex-1 text-center text-base tabular-nums",
-                    name: "remote-id",
-                    value: format_remote_id(&peer_id()),
-                    placeholder: "Enter remote ID",
-                    oninput: move |event: FormEvent| peer_id.set(format_remote_id(&event.value())),
+            if android {
+                form { class: "android-connect-form", onsubmit: move |event| {
+                    event.prevent_default();
+                    let id = peer_id();
+                    if !id.trim().is_empty() && state.session.peek().is_none() {
+                        start_session(state.session, id, password(), Vec::new(), state.ui_state);
+                    }
+                },
+                    h2 { class: "android-screen-heading", {tr("Connection")} }
+                    label { r#for: "android-remote-id", {tr("Remote ID")} }
+                    input {
+                        id: "android-remote-id",
+                        name: "remote-id",
+                        autocomplete: "off",
+                        autocapitalize: "none",
+                        spellcheck: "false",
+                        value: format_remote_id(&peer_id()),
+                        placeholder: tr("Enter remote ID"),
+                        oninput: move |event: FormEvent| peer_id.set(format_remote_id(&event.value())),
+                    }
+                    Button {
+                        css_class: "android-connect-button",
+                        button_type: "submit",
+                        disabled: peer_id().trim().is_empty() || state.session.read().is_some(),
+                        ArrowRight { class: "size-5 shrink-0" }
+                        span { {tr("Connect")} }
+                    }
                 }
-                Button {
-                    css_class: "h-12 w-12 shrink-0 p-0",
-                    title: "Connect",
-                    aria_label: "Connect",
-                    disabled: peer_id().trim().is_empty() || state.session.read().is_some(),
-                    onclick: move |_| start_session(state.session, peer_id(), password(), Vec::new(), state.ui_state),
-                    ArrowRight { class: "block h-5 w-5 [&_svg]:block [&_svg]:size-full" }
+            } else {
+                div { class: "flex items-center gap-2",
+                    Input {
+                        css_class: "h-12 min-w-0 flex-1 text-center text-base tabular-nums",
+                        name: "remote-id",
+                        value: format_remote_id(&peer_id()),
+                        placeholder: "Enter remote ID",
+                        oninput: move |event: FormEvent| peer_id.set(format_remote_id(&event.value())),
+                    }
+                    Button {
+                        css_class: "h-12 w-12 shrink-0 p-0",
+                        title: "Connect",
+                        aria_label: "Connect",
+                        disabled: peer_id().trim().is_empty() || state.session.read().is_some(),
+                        onclick: move |_| start_session(state.session, peer_id(), password(), Vec::new(), state.ui_state),
+                        ArrowRight { class: "block h-5 w-5 [&_svg]:block [&_svg]:size-full" }
+                    }
                 }
             }
             if !status.status.is_empty() || !status.message.is_empty() {
@@ -193,16 +305,26 @@ fn MobileConnectionPage() -> Element {
             div { class: "flex min-w-0 flex-col gap-3",
                 div { class: "mobile-peer-tabs grid grid-cols-2 gap-1 rounded-lg bg-muted p-1",
                     for (id, label) in [("recent", "Recent sessions"), ("favorites", "Favorites")] {
-                        Button {
-                            css_class: if peer_tab() == id { "bg-card text-foreground shadow-sm" } else { "text-muted-foreground" },
-                            variant: ButtonVariant::Ghost,
-                            onclick: move |_| peer_tab.set(id.to_owned()),
-                            {tr(label)}
+                        if android {
+                            button {
+                                r#type: "button",
+                                class: "android-peer-segment",
+                                aria_pressed: peer_tab() == id,
+                                onclick: move |_| peer_tab.set(id.to_owned()),
+                                {tr(label)}
+                            }
+                        } else {
+                            Button {
+                                css_class: if peer_tab() == id { "bg-card text-foreground shadow-sm" } else { "text-muted-foreground" },
+                                variant: ButtonVariant::Ghost,
+                                onclick: move |_| peer_tab.set(id.to_owned()),
+                                {tr(label)}
+                            }
                         }
                     }
                 }
                 if peers.is_empty() {
-                    div { class: "flex flex-col items-center gap-2 py-8 text-center text-sm text-muted-foreground",
+                    div { class: "android-empty-state flex flex-col items-center gap-2 py-8 text-center text-sm text-muted-foreground",
                         if peer_tab() == "favorites" { Star { class: "size-6" } } else { History { class: "size-6" } }
                         p { {tr(if peer_tab() == "favorites" { "No favorites" } else { "No recent sessions" })} }
                     }
@@ -214,6 +336,7 @@ fn MobileConnectionPage() -> Element {
                                 let name = peer_display_name(&peer);
                                 let subtitle = peer_subtitle(&peer);
                                 let online = peer.online;
+                                let mobile = peer.platform.eq_ignore_ascii_case("android") || peer.platform.eq_ignore_ascii_case("ios");
                                 rsx! {
                                     button {
                                         key: "mobile-peer-{id}",
@@ -223,12 +346,21 @@ fn MobileConnectionPage() -> Element {
                                             peer_id.set(format_remote_id(&id));
                                             start_session(state.session, id.clone(), String::new(), Vec::new(), state.ui_state);
                                         },
-                                        span { class: if online { "h-2.5 w-2.5 shrink-0 rounded-full bg-success" } else { "h-2.5 w-2.5 shrink-0 rounded-full bg-muted-foreground" } }
+                                        if android {
+                                            span { class: "android-device-icon",
+                                                aria_hidden: "true",
+                                                if mobile { Smartphone { class: "size-5" } } else { Monitor { class: "size-5" } }
+                                                if online { span { class: "android-online-dot" } }
+                                            }
+                                        } else {
+                                            span { class: if online { "h-2.5 w-2.5 shrink-0 rounded-full bg-success" } else { "h-2.5 w-2.5 shrink-0 rounded-full bg-muted-foreground" } }
+                                        }
                                         span { class: "min-w-0 flex-1",
                                             span { class: "block truncate text-sm font-medium", "{name}" }
                                             if !subtitle.is_empty() { span { class: "block truncate text-xs text-muted-foreground", "{subtitle}" } }
                                         }
-                                        ArrowRight { class: "h-4 w-4 shrink-0 text-muted-foreground" }
+                                        if android { ChevronRight { class: "size-4 shrink-0 text-muted-foreground" } }
+                                        else { ArrowRight { class: "h-4 w-4 shrink-0 text-muted-foreground" } }
                                     }
                                 }
                             }
@@ -274,10 +406,12 @@ fn MobileChatPage() -> Element {
         .collect();
 
     rsx! {
-        header { class: "mobile-header flex shrink-0 items-center justify-center gap-2 border-b border-border bg-card px-4",
-            h1 { class: "min-w-0 truncate text-base font-medium", "{title}" }
-            if active.is_some() {
-                span { class: "h-2.5 w-2.5 shrink-0 rounded-full bg-success", title: tr("Connected") }
+        header { class: "mobile-header android-app-bar",
+            div { class: "android-app-bar-inner",
+                h1 { class: "min-w-0 truncate", "{title}" }
+                if active.is_some() {
+                    span { class: "h-2.5 w-2.5 shrink-0 rounded-full bg-success", role: "img", aria_label: tr("Connected") }
+                }
             }
         }
         main { class: "mobile-page flex min-h-0 flex-1 flex-col overflow-hidden overscroll-contain",
@@ -290,7 +424,7 @@ fn MobileChatPage() -> Element {
                             rsx! {
                                 Button {
                                     key: "mobile-chat-client-{id}",
-                                    css_class: if active_id == Some(id) { "max-w-[14rem] shrink-0 bg-accent" } else { "max-w-[14rem] shrink-0" },
+                                    css_class: if active_id == Some(id) { "android-chat-client bg-accent text-accent-foreground" } else { "android-chat-client" },
                                     variant: ButtonVariant::Outline,
                                     onclick: move |_| selected_id.set(id),
                                     span { class: "truncate", "{label}" }
@@ -301,10 +435,10 @@ fn MobileChatPage() -> Element {
                 }
                 for active in std::iter::once(active) {
                     div { key: "{active.id}", class: "flex min-h-0 flex-1 flex-col",
-                        div { class: "min-h-0 flex-1 space-y-2 overflow-y-auto rounded-lg border border-border bg-card p-3", role: "log", aria_live: "polite",
+                        div { class: "android-chat-log min-h-0 flex-1 space-y-2 overflow-y-auto", role: "log", aria_live: "polite",
                             if messages.is_empty() { p { class: "text-sm text-muted-foreground", {tr("No messages")} } }
                             for (index, (_, text)) in messages.iter().enumerate() {
-                                p { key: "mobile-message-{index}", class: "whitespace-pre-wrap text-sm [overflow-wrap:anywhere]", "{text}" }
+                                p { key: "mobile-message-{index}", class: "android-message whitespace-pre-wrap text-sm [overflow-wrap:anywhere]", "{text}" }
                             }
                         }
                         MobileChatComposer { id: active.id, enabled: active.authorized }
@@ -312,7 +446,7 @@ fn MobileChatPage() -> Element {
                 }
             } else {
                 div { class: "flex flex-1 flex-col items-center justify-center gap-3 text-center text-muted-foreground",
-                    Users { class: "h-10 w-10" }
+                    span { class: "android-device-icon", MessageSquare { class: "size-5" } }
                     p { {tr("No active connections")} }
                 }
             }
@@ -334,7 +468,7 @@ fn mobile_chat_label(client: &crate::ui_cm_interface::Client) -> &str {
 fn MobileChatComposer(id: i32, enabled: bool) -> Element {
     let mut draft = use_signal(String::new);
     rsx! {
-        form { class: "mobile-form mt-3 flex shrink-0 gap-2", onsubmit: move |event| {
+        form { class: "mobile-form android-chat-composer flex shrink-0 gap-2", onsubmit: move |event| {
             event.prevent_default();
             let text = draft().trim().to_owned();
             if enabled && !text.is_empty() && super::super::connection_manager::send_mobile_chat(id, text) {
@@ -342,7 +476,11 @@ fn MobileChatComposer(id: i32, enabled: bool) -> Element {
             }
         },
             Input { css_class: "min-w-0 flex-1", value: draft(), placeholder: tr("Write a message"), disabled: !enabled, oninput: move |event: FormEvent| draft.set(event.value()) }
-            Button { button_type: "submit", disabled: !enabled || draft().trim().is_empty(), {tr("Send")} }
+            Button {
+                css_class: "mobile-icon-button", button_type: "submit", title: "Send", aria_label: "Send",
+                disabled: !enabled || draft().trim().is_empty(),
+                Send { class: "size-5" }
+            }
         }
     }
 }
@@ -359,19 +497,19 @@ fn MobileSharePage() -> Element {
     let mut state = use_context::<super::super::state::AppState>();
     rsx! {
         div { class: "mobile-page flex flex-col gap-4",
-            Card { css_class: "gap-3 p-4",
-                h2 { class: "text-base font-semibold", {tr("Your Device")} }
-                div { class: "flex items-center gap-2",
+            section { class: "android-device-section",
+                h2 { class: "android-screen-heading", {tr("Your Device")} }
+                div { class: "android-credential",
                     div { class: "min-w-0 flex-1",
                         p { class: "text-xs text-muted-foreground", {tr("ID")} }
-                        p { class: "select-all text-lg font-medium tabular-nums [overflow-wrap:anywhere]", "{(state.local_device_id)()}" }
+                        p { class: "android-credential-value", "{(state.local_device_id)()}" }
                     }
                     Button { css_class: "mobile-icon-button", variant: ButtonVariant::Ghost, title: "Copy ID", aria_label: "Copy ID", onclick: move |_| copy_text_to_clipboard((state.local_device_id)()), Copy { class: "size-4" } }
                 }
-                div { class: "flex items-center gap-2 border-t border-border pt-3",
+                div { class: "android-credential",
                     div { class: "min-w-0 flex-1",
                         p { class: "text-xs text-muted-foreground", {tr("One-time Password")} }
-                        p { class: "select-all text-lg font-medium tabular-nums [overflow-wrap:anywhere]", "{(state.temporary_password)()}" }
+                        p { class: "android-credential-value", "{(state.temporary_password)()}" }
                     }
                     Button { css_class: "mobile-icon-button", variant: ButtonVariant::Ghost, title: "Refresh", aria_label: "Refresh", onclick: move |_| {
                         crate::ui_interface::update_temporary_password();
@@ -380,7 +518,7 @@ fn MobileSharePage() -> Element {
                     Button { css_class: "mobile-icon-button", variant: ButtonVariant::Ghost, title: "Copy password", aria_label: "Copy password", onclick: move |_| copy_text_to_clipboard((state.temporary_password)()), Copy { class: "size-4" } }
                 }
             }
-            Card { css_class: "px-4 py-3", ServiceStatus { status: (state.service_status)() } }
+            div { class: "android-service-status", ServiceStatus { status: (state.service_status)() } }
             div { class: "mobile-incoming", super::super::connection_manager::Panel {} }
         }
     }
@@ -390,6 +528,41 @@ fn MobileSharePage() -> Element {
 #[component]
 fn MobileSharePage() -> Element {
     rsx! {}
+}
+
+#[component]
+fn AndroidSettingsPage(page: Option<&'static str>) -> Element {
+    let state = use_context::<super::super::state::AppState>();
+    let mut active_page = state.active_page;
+    let show_account = !hbb_common::config::is_disable_account();
+    rsx! {
+        if let Some(page) = page {
+            div { class: "mobile-page mobile-settings-content",
+                SettingsContent {
+                    page: page.to_owned(),
+                    codec_state: state.codec_state,
+                    has_hardware_codec: state.has_hardware_codec,
+                    hardware_codec: state.hardware_codec,
+                }
+            }
+        } else {
+            nav { class: "mobile-page android-settings-index", aria_label: tr("Settings sections"),
+                for (page, label, icon) in ANDROID_SETTINGS {
+                    if page != "settings:account" || show_account {
+                        button {
+                            key: "android-setting-{page}",
+                            r#type: "button",
+                            class: "android-setting-row",
+                            onclick: move |_| active_page.set(page.to_owned()),
+                            span { class: "android-device-icon", aria_hidden: "true", UiIcon { icon } }
+                            span { class: "min-w-0 flex-1 [overflow-wrap:anywhere]", {tr(label)} }
+                            ChevronRight { class: "size-4 shrink-0 text-muted-foreground" }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[component]
