@@ -1,6 +1,6 @@
-# 为RustDesk做贡献
+# 为 RustDesk Dioxus 分支做贡献
 
-Rust欢迎每一位贡献者，如果您有意向为我们做出贡献，请遵循以下指南：
+本指南适用于 `dioxus-ui` 分支。向 RustDesk 原版提交改动时，请参阅[上游贡献指南](https://github.com/rustdesk/rustdesk/blob/master/docs/CONTRIBUTING-ZH.md)。
 
 ## 贡献方式
 
@@ -10,7 +10,7 @@ Rust欢迎每一位贡献者，如果您有意向为我们做出贡献，请遵�
 
 ## PR 注意事项
 
-- 从 master 分支创建一个新的分支，并在提交PR之前，如果需要，将您的分支 变基(rebase) 到最新的 master 分支。如果您的分支无法顺利合并到 master 分支，您可能会被要求更新您的代码。
+- 从 `dioxus-ui` 创建工作分支，PR 也以 `dioxus-ui` 为目标。遇到合并冲突时，按需变基到 `dioxus-ui`。
 
 - 每次提交的改动应该尽可能少，并且要保证每次提交的代码都是正确的（即每个 commit 都应能成功编译并通过测试）。
 
@@ -18,7 +18,7 @@ Rust欢迎每一位贡献者，如果您有意向为我们做出贡献，请遵�
 
 - 如果您的 PR 未被及时审核，或需要指定的人员进行审核，您可以通过在 PR 或评论中 @ 提到相关审核者，以及发送[电子邮件](mailto:info@rustdesk.com)的方式请求审核。
 
-- 请为修复的 bug 或新增的功能添加相应的测试用例。
+- 为修复或新增的功能添加并运行对应测试。依赖见[构建说明](README-ZH.md#从源码构建)。[Linux CI](../.github/workflows/ci.yml)运行 `cargo test --locked --workspace --no-fail-fast`；原生打包由[安装包工作流](../.github/workflows/build-installers.yml)负责。
 
 有关具体的 git 使用说明，请参考[GitHub workflow 101](https://github.com/servo/servo/wiki/GitHub-workflow).
 
