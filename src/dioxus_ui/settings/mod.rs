@@ -2,10 +2,14 @@ use super::prelude::*;
 
 mod diagnostics;
 mod fields;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod lock;
 mod pages;
 
 pub(crate) use diagnostics::CodecDiagnostics;
 pub(crate) use fields::{SettingChoice, SettingToggle};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub(super) use lock::SettingsLock;
 pub(crate) use pages::SettingsContent;
 
 pub(super) async fn codec_json(key: &'static str) -> String {

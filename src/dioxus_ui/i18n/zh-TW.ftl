@@ -284,3 +284,9 @@ no-favorites = 尚無收藏
 no-recent-sessions = 尚無近期工作階段
 main-navigation = 主導覽
 settings-sections = 設定分類
+
+unlock-security-settings = 解鎖安全設定
+unlock-network-settings = 解鎖網路設定
+pin = PIN 碼
+wrong-pin = PIN 碼錯誤
+settings-remain-locked = 設定仍處於鎖定狀態

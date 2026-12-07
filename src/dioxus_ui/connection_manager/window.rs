@@ -16,7 +16,7 @@ use registry::ui::{
 };
 
 pub(in crate::dioxus_ui) fn window_size(chat_open: bool) -> LogicalSize<f64> {
-    LogicalSize::new(if chat_open { 700.0 } else { 300.0 }, 490.0)
+    LogicalSize::new(if chat_open { 780.0 } else { 420.0 }, 560.0)
 }
 
 #[component]
@@ -37,11 +37,16 @@ pub(crate) fn Window() -> Element {
             resize_chat(chat_open, false);
         }
     });
+    #[cfg(target_os = "linux")]
+    let resize_frame = rsx! { super::super::chrome::ResizeFrame {} };
+    #[cfg(not(target_os = "linux"))]
+    let resize_frame: Option<Element> = None;
     let snapshot = state.read();
     if snapshot.clients.is_empty() {
         return rsx! {
             div { class: "flex h-screen w-full flex-col bg-background text-foreground",
-                header { class: "flex h-9 shrink-0 items-center border-b border-border bg-card",
+                {resize_frame}
+                header { class: "app-titlebar",
                     div { class: "flex h-full flex-1 items-center px-3 text-sm", onmousedown: move |_| window().drag(), {tr("Incoming connection")} }
                     WindowButtons {}
                 }
@@ -57,10 +62,11 @@ pub(crate) fn Window() -> Element {
         .join(",");
     let selected = snapshot.clients.keys().next_back().map(i32::to_string);
     rsx! {
+        {resize_frame}
         // rust-ui reads default_value on mount. Key the set so a removed tab cannot stay selected.
         for ids in std::iter::once(ids) {
         Tabs { key: "{ids}", default_value: selected.clone(), class: "h-screen min-h-0 gap-0 overflow-hidden bg-background text-foreground",
-            header { class: "flex h-9 shrink-0 items-center border-b border-border bg-card",
+            header { class: "app-titlebar",
                 TabsList { variant: TabsVariant::Line, class: "min-w-0 justify-start overflow-x-auto px-2 [scrollbar-width:none]",
                     for client in snapshot.clients.values() {
                         TabsTrigger { key: "{client.id}", value: client.id.to_string(), class: "max-w-28 flex-none px-2 group-data-[orientation=Horizontal]/tabs:after:bottom-0",
@@ -76,9 +82,11 @@ pub(crate) fn Window() -> Element {
                     div { class: "flex h-full min-h-0",
                         Connection { client: client.clone(), chat_open, show_elevation: snapshot.show_elevation }
                         if chat_open() {
-                            Chat {
-                                client: client.clone(), open: chat_open,
-                                messages: snapshot.messages.iter().filter(|(id, _)| *id == client.id).map(|(_, text)| text.clone()).collect::<Vec<_>>(),
+                            super::super::remote_block::RemoteBlock { manager_chat: true,
+                                Chat {
+                                    client: client.clone(), open: chat_open,
+                                    messages: snapshot.messages.iter().filter(|(id, _)| *id == client.id).map(|(_, text)| text.clone()).collect::<Vec<_>>(),
+                                }
                             }
                         }
                     }
@@ -92,11 +100,13 @@ pub(crate) fn Window() -> Element {
 #[component]
 fn WindowButtons() -> Element {
     rsx! {
-        Button { size: ButtonSize::IconSm, variant: ButtonVariant::Ghost, aria_label: tr("Minimize"), title: tr("Minimize"), onclick: move |_| window().set_minimized(true),
-            Minus { class: "size-4" }
-        }
-        Button { size: ButtonSize::IconSm, variant: ButtonVariant::Ghost, aria_label: tr("Close"), title: tr("Close"), onclick: move |_| { spawn(close_manager(true)); },
-            X { class: "size-4" }
+        div { class: "app-window-controls",
+            button { class: "app-window-button", r#type: "button", aria_label: tr("Minimize"), title: tr("Minimize"), onclick: move |_| window().set_minimized(true),
+                Minus {}
+            }
+            button { class: "app-window-button app-window-close", r#type: "button", aria_label: tr("Close"), title: tr("Close"), onclick: move |_| { spawn(close_manager(true)); },
+                X {}
+            }
         }
     }
 }
@@ -145,23 +155,23 @@ fn Connection(
         !current.is_file_transfer && !current.is_terminal && current.port_forward.is_empty();
     let action_class = "min-w-0 flex-1 [&>button]:w-full";
     rsx! {
-        section { class: "flex h-full w-[300px] max-w-full shrink-0 flex-col",
+        section { class: "flex h-full min-w-0 flex-1 flex-col",
             div { class: "min-h-0 flex-1 overflow-y-auto p-3",
-                section { class: "relative mb-3 flex min-w-0 items-start gap-3 rounded-lg bg-[#0964ce] p-3 text-white",
-                    Avatar { size: AvatarSize::Lg, class: "rounded-lg after:hidden data-[size=lg]:size-[70px]",
-                        AvatarFallback { class: "rounded-none bg-white/20 text-4xl font-bold text-white", "{initial}" }
+                section { class: "mb-3 flex min-w-0 items-start gap-3 rounded-lg border border-border bg-card p-3 text-card-foreground",
+                    Avatar { size: AvatarSize::Lg, class: "cm-peer-avatar rounded-lg after:hidden",
+                        AvatarFallback { class: "rounded-none bg-accent text-xl font-semibold text-accent-foreground", "{initial}" }
                     }
                     div { class: "min-w-0 flex-1",
                         div { class: "flex min-w-0 items-start gap-1",
-                            h2 { class: "min-w-0 flex-1 truncate text-xl font-semibold", title: "{name}", "{name}" }
+                            h2 { class: "min-w-0 flex-1 text-xl font-semibold [overflow-wrap:anywhere]", "{name}" }
                             if current.authorized && !current.disconnected && desktop {
-                                Button { css_class: "-mt-1 -mr-1 shrink-0 [&>button]:text-white [&>button:hover]:bg-white/20 [&>button:hover]:text-white", size: ButtonSize::IconSm, variant: ButtonVariant::Ghost, title: tr("Chat"), aria_label: tr("Chat"), onclick: move |_| { spawn(async move {
+                                Button { css_class: "-mt-1 -mr-1 shrink-0", size: ButtonSize::IconSm, variant: ButtonVariant::Ghost, title: tr("Chat"), aria_label: tr("Chat"), onclick: move |_| { spawn(async move {
                                     if allow_action(id).await { resize_chat(chat_open, !chat_open()); }
                                 }); }, MessageSquare { class: "size-4" } }
                             }
                         }
-                        p { class: "truncate text-sm text-white/90", "({current.peer_id})" }
-                        if let Some(kind) = kind { p { class: "mt-1 text-xs text-white/90 [overflow-wrap:anywhere]", "{kind}" } }
+                        p { class: "text-sm text-muted-foreground [overflow-wrap:anywhere]", "({current.peer_id})" }
+                        if let Some(kind) = kind { p { class: "mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]", "{kind}" } }
                         p { class: "mt-2 text-sm [overflow-wrap:anywhere]", role: "status", {tr(status)} }
                     }
                 }
@@ -211,7 +221,7 @@ fn Permissions(client: ReadSignal<Client>) -> Element {
             div { class: "mb-3 flex items-center justify-between gap-3",
                 h2 { class: "text-sm font-semibold", {tr("Permissions")} }
             }
-            ul { class: "grid grid-cols-2 gap-2",
+            ul { class: "cm-permission-grid grid gap-1",
                 if client.is_view_camera {
                     Permission { client_id: client.id, name: "audio", label: "Enable audio", enabled: client.audio, can_modify, Volume2 { class: "size-4" } }
                     Permission { client_id: client.id, name: "recording", label: "Enable recording session", enabled: client.recording, can_modify, Video { class: "size-4" } }
@@ -246,12 +256,12 @@ fn Permission(
     let label = tr(label);
     let status = tr(if enabled { "On" } else { "Off" });
     rsx! {
-        li { class: "flex min-w-0 items-center gap-2 rounded-md border border-border bg-muted/30 px-2 py-2",
-            div { class: if enabled { "grid size-8 shrink-0 place-items-center rounded-md bg-[#0964ce] text-white" } else { "grid size-8 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground" },
+        li { class: "flex min-w-0 items-center gap-2 rounded-md border border-border bg-muted/30 px-2 py-1",
+            div { class: if enabled { "grid size-8 shrink-0 place-items-center rounded-md bg-accent text-primary" } else { "grid size-8 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground" },
                 {children}
             }
             div { class: "min-w-0 flex-1",
-                p { class: "truncate text-xs font-medium", title: "{label}", "{label}" }
+                p { class: "text-xs font-medium [overflow-wrap:anywhere]", "{label}" }
                 p { class: "text-[11px] text-muted-foreground", "{status}" }
             }
             Checkbox {

@@ -284,3 +284,9 @@ no-favorites = No favorites
 no-recent-sessions = No recent sessions
 main-navigation = Main navigation
 settings-sections = Settings sections
+
+unlock-security-settings = Unlock Security Settings
+unlock-network-settings = Unlock Network Settings
+pin = PIN
+wrong-pin = Wrong PIN
+settings-remain-locked = Settings remain locked

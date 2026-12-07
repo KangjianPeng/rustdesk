@@ -4,6 +4,21 @@ use super::super::prelude::*;
 pub(super) fn SettingsPage(page: String) -> Element {
     let state = use_context::<super::super::state::AppState>();
     let is_display = page == "settings:display";
+    let unlock_label = match page.as_str() {
+        "settings:security" => Some("Unlock Security Settings"),
+        "settings:network" => Some("Unlock Network Settings"),
+        _ => None,
+    }
+    .filter(|_| crate::platform::is_installed());
+    let content = rsx! {
+        SettingsContent {
+            key: "{page}",
+            page: page.clone(),
+            codec_state: state.codec_state,
+            has_hardware_codec: state.has_hardware_codec,
+            hardware_codec: state.hardware_codec,
+        }
+    };
     rsx! {
         div { class: "flex min-h-0 min-w-0 flex-1 overflow-hidden",
             aside { class: "desktop-rail flex shrink-0 flex-col overflow-y-auto",
@@ -25,12 +40,10 @@ pub(super) fn SettingsPage(page: String) -> Element {
             }
             section { class: "min-h-0 min-w-0 flex-1 overflow-auto",
                 div { class: "desktop-settings-content", "data-display": is_display.then_some("true"),
-                    SettingsContent {
-                        key: "{page}",
-                        page,
-                        codec_state: state.codec_state,
-                        has_hardware_codec: state.has_hardware_codec,
-                        hardware_codec: state.hardware_codec,
+                    if let Some(label) = unlock_label {
+                        super::super::settings::SettingsLock { key: "{label}", label, {content} }
+                    } else {
+                        {content}
                     }
                 }
             }

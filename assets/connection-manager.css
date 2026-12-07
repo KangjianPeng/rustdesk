@@ -1,0 +1,8 @@
+.cm-peer-avatar[data-size="lg"] {
+  width: 48px;
+  height: 48px;
+}
+
+.cm-permission-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+}

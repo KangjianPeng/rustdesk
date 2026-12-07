@@ -284,3 +284,9 @@ no-favorites = 暂无收藏
 no-recent-sessions = 暂无最近会话
 main-navigation = 主导航
 settings-sections = 设置分类
+
+unlock-security-settings = 解锁安全设置
+unlock-network-settings = 解锁网络设置
+pin = PIN 码
+wrong-pin = PIN 码错误
+settings-remain-locked = 设置仍处于锁定状态

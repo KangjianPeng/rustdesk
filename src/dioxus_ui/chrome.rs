@@ -139,7 +139,7 @@ pub(crate) fn AppChrome(
 
 #[cfg(target_os = "linux")]
 #[component]
-fn ResizeFrame() -> Element {
+pub(super) fn ResizeFrame() -> Element {
     use dioxus::{desktop::tao::window::ResizeDirection, html::input_data::MouseButton};
 
     let edges = [
@@ -168,7 +168,7 @@ fn ResizeFrame() -> Element {
                         }
                         event.prevent_default();
                         if let Err(error) = window.drag_resize_window(direction) {
-                            log::warn!("Failed to resize the main window: {error}");
+                            log::warn!("Failed to resize the window: {error}");
                         }
                     },
                 }

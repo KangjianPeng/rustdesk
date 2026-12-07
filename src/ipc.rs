@@ -498,6 +498,8 @@ pub enum Data {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     Whiteboard((String, crate::whiteboard::CustomEvent)),
     ControlPermissionsRemoteModify(Option<bool>),
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    VideoConnCount(Option<usize>),
     #[cfg(target_os = "windows")]
     FileTransferEnabledState(Option<bool>),
     /// CM -> server: the connection manager's WINDOW went away, which is not the same event
@@ -1298,6 +1300,16 @@ async fn handle(data: Data, stream: &mut Connection) {
                     .await
             );
         }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        Data::VideoConnCount(None) => {
+            let count = crate::server::AUTHED_CONNS
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|conn| conn.conn_type == crate::server::AuthConnType::Remote)
+                .count();
+            allow_err!(stream.send(&Data::VideoConnCount(Some(count))).await);
+        }
         #[cfg(target_os = "windows")]
         Data::FileTransferEnabledState(_) => {
             use hbb_common::rendezvous_proto::control_permissions::Permission;
@@ -1743,7 +1755,7 @@ pub async fn get_config(name: &str) -> ResultType<Option<String>> {
     get_config_async(name, 1_000).await
 }
 
-async fn get_config_async(name: &str, ms_timeout: u64) -> ResultType<Option<String>> {
+pub(crate) async fn get_config_async(name: &str, ms_timeout: u64) -> ResultType<Option<String>> {
     let mut c = connect(ms_timeout, "").await?;
     c.send(&Data::Config((name.to_owned(), None))).await?;
     if let Some(Data::Config((name2, value))) = c.next_timeout(ms_timeout).await? {

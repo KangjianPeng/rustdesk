@@ -19,9 +19,11 @@ pub(super) fn launch(app: fn() -> Element, args: Vec<String>, title: String) {
         .with_title(title)
         .with_decorations(false);
     let window = if manager {
+        #[cfg(target_os = "linux")]
+        let window = window.with_visible(false);
         window
             .with_inner_size(connection_manager::window_size(false))
-            .with_min_inner_size(connection_manager::window_size(false))
+            .with_min_inner_size(LogicalSize::new(300.0, 340.0))
             // The on-window callback docks it; an explicit position prevents dx debug state
             // from moving it back to the main window's last position afterwards.
             .with_position(LogicalPosition::new(0, 0))
@@ -36,19 +38,21 @@ pub(super) fn launch(app: fn() -> Element, args: Vec<String>, title: String) {
     };
     let dom = VirtualDom::new(app);
     dom.provide_root_context(args);
+    // Desktop installers can be built with Cargo alone, which does not bundle Dioxus assets.
+    let tailwind_css = include_str!("../../assets/tailwind.css");
+    let desktop_css = include_str!("../../assets/desktop.css");
+    let head = if manager {
+        include_str!("../../assets/connection-manager.css")
+    } else {
+        ""
+    };
+    let head = format!(
+        r#"<meta name="color-scheme" content="light dark"><style>{tailwind_css}</style><style>{desktop_css}{head}</style>"#,
+    );
     let config = Config::new()
         .with_window(window)
+        .with_custom_head(head)
         .with_custom_protocol("rustdesk", |_, request| serve_session(request));
-    let config = if manager {
-        config
-    } else {
-        // Load the desktop theme before the WebView paints its first frame.
-        config.with_custom_head(format!(
-            r#"<meta name="color-scheme" content="light dark"><link rel="stylesheet" href="{}"><link rel="stylesheet" href="{}">"#,
-            asset!("/assets/tailwind.css"),
-            asset!("/assets/desktop.css"),
-        ))
-    };
     #[cfg(target_os = "linux")]
     // Dioxus's fallback mutates GDK_BACKEND after GTK starts; child windows then
     // switch to X11, breaking the native video/WebView composition on Wayland.
@@ -60,11 +64,25 @@ pub(super) fn launch(app: fn() -> Element, args: Vec<String>, title: String) {
         config
     };
     let config = if manager {
-        config.with_on_window(|window, _| position_connection_manager(&window, false))
+        config.with_on_window(|window, _| {
+            #[cfg(target_os = "linux")]
+            show_connection_manager(&window);
+            position_connection_manager(&window, false);
+        })
     } else {
         config
     };
     launch_virtual_dom_blocking(dom, config);
+}
+
+#[cfg(target_os = "linux")]
+fn show_connection_manager(window: &dioxus::desktop::tao::window::Window) {
+    use dioxus::desktop::tao::platform::unix::WindowExtUnix;
+    use gtk::prelude::*;
+
+    // Set up the frameless window before GTK computes the Wayland surface geometry.
+    remove_remote_system_titlebar(window);
+    window.gtk_window().show_all();
 }
 
 pub(super) fn position_connection_manager(

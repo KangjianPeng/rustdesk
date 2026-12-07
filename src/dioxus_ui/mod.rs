@@ -10,6 +10,8 @@ mod desktop;
 mod i18n;
 mod peers;
 mod prelude;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod remote_block;
 mod runtime;
 mod session;
 mod settings;

@@ -99,7 +99,6 @@ fn Root() -> Element {
     if args.first().map(String::as_str) == Some("--cm") {
         return rsx! {
             document::Title { "{title}" }
-            document::Stylesheet { href: asset!("/assets/tailwind.css") }
             connection_manager::Window {}
         };
     }

@@ -218,6 +218,8 @@ pub(crate) fn Home() -> Element {
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let rustdesk_icon = rustdesk_icon_data_uri();
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let showing_settings = use_memo(move || active_page.read().starts_with("settings:"));
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     return rsx! {
@@ -226,15 +228,17 @@ pub(crate) fn Home() -> Element {
                 super::remote_window::RemoteWindow {}
             } else {
                 AppChrome { active_page, logo: rustdesk_icon, settings_tab }
-                if active_page().starts_with("settings:") || settings_tab().is_some() {
-                    div { class: if active_page().starts_with("settings:") { "flex min-h-0 flex-1" } else { "hidden" },
-                        super::settings_page::SettingsPage {
-                            page: if active_page().starts_with("settings:") { active_page() } else { settings_tab().unwrap_or_else(|| "settings:general".to_owned()) },
+                super::super::remote_block::RemoteBlock { settings: showing_settings,
+                    if showing_settings() || settings_tab().is_some() {
+                        div { class: if showing_settings() { "flex min-h-0 flex-1" } else { "hidden" },
+                            super::settings_page::SettingsPage {
+                                page: if showing_settings() { active_page() } else { settings_tab().unwrap_or_else(|| "settings:general".to_owned()) },
+                            }
                         }
                     }
-                }
-                div { class: if active_page().starts_with("settings:") { "hidden" } else { "flex min-h-0 flex-1" },
-                    super::home_page::HomePage {}
+                    div { class: if showing_settings() { "hidden" } else { "flex min-h-0 flex-1" },
+                        super::home_page::HomePage {}
+                    }
                 }
                 super::connection_panel::ConnectionErrorDialog { session, ui_state }
             }
