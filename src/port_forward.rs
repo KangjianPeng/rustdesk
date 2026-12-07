@@ -88,7 +88,12 @@ pub async fn listen(
     if is_rdp {
         run_rdp(addr.port(), &rdp_display_name(&lc, &id));
     } else {
-        interface.msgbox("port-forward-listening", "Listening ...", &addr.to_string(), "");
+        interface.msgbox(
+            "port-forward-listening",
+            "Listening ...",
+            &addr.to_string(),
+            "",
+        );
     }
     let mut ui_receiver = ui_receiver;
     // One tunnel per mapping; the listener drops it on its way out, and that

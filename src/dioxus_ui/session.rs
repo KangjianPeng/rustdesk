@@ -481,7 +481,8 @@ pub(super) fn new_session(
         Some("--rdp") => ConnType::RDP,
         _ => ConnType::DEFAULT_CONN,
     };
-    let args = if conn_type == ConnType::PORT_FORWARD {
+    // The shared session consumes the three mapping values without the mode flag.
+    let args = if conn_type == ConnType::PORT_FORWARD && args.len() == 4 {
         args.into_iter().skip(1).collect()
     } else {
         args

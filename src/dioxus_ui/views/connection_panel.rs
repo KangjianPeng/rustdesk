@@ -20,7 +20,7 @@ pub(super) fn ConnectionPanel(mut suggestions_open: Signal<bool>) -> Element {
     let active_tunnel = session
         .read()
         .as_ref()
-        .is_some_and(Session::is_port_forward);
+        .is_some_and(|active| active.is_port_forward() && !active.is_rdp());
     let connect = EventHandler::new(move |()| {
         if connection_mode() == tcp_tunnel::MODE {
             if !peer_id().trim().is_empty() && session.peek().is_none() {
@@ -225,6 +225,7 @@ pub(super) fn ConnectionPanel(mut suggestions_open: Signal<bool>) -> Element {
                                 state.connected = false;
                                 state.status = "Disconnected".to_owned();
                                 state.retry_available = false;
+                                if active_tunnel { state.message.clear(); }
                             });
                         },
                         {tr(if active_tunnel { "Stop" } else if status.connected { "Disconnect" } else { "Cancel" })}
@@ -276,7 +277,7 @@ pub(super) fn ConnectionErrorDialog(
         && session
             .read()
             .as_ref()
-            .is_some_and(|active| !active.is_port_forward());
+            .is_some_and(|active| !active.is_port_forward() || active.is_rdp());
     let mut dismiss = move || {
         if let Some(active) = session.take() {
             active.close();
