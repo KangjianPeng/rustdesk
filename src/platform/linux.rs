@@ -2894,7 +2894,7 @@ fn has_cmd(cmd: &str) -> bool {
 }
 
 pub fn run_cmds_privileged(cmds: &str) -> bool {
-    crate::platform::gtk_sudo::run(vec![cmds]).is_ok()
+    crate::platform::gtk_sudo::run_script(cmds).is_ok()
 }
 
 /// Spawn the current executable after a delay.

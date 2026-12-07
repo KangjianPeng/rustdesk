@@ -6,8 +6,12 @@ case $1 in
     install|upgrade)
 		INITSYS=$(ls -al /proc/1/exe | awk -F' ' '{print $NF}' | awk -F'/' '{print $NF}')
 		if [ "systemd" == "${INITSYS}" ]; then
-			service rustdesk stop || true
-      sleep 1
+			# The old package's prerm may already have removed the unit.
+			if ! unit_state=$(systemctl show -p LoadState -p ActiveState rustdesk.service) ||
+			   [[ $unit_state != *LoadState=not-found* || $unit_state != *ActiveState=inactive* ]]; then
+				service rustdesk stop || true
+				sleep 1
+			fi
 		fi
         ;;
 esac

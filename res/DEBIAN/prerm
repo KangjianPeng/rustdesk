@@ -9,9 +9,12 @@ case $1 in
 		
 		if [ "systemd" == "${INITSYS}" ]; then
 
-			systemctl stop rustdesk || true
-			systemctl disable rustdesk || true
-			rm /etc/systemd/system/rustdesk.service /usr/lib/systemd/system/rustdesk.service || true
+			if ! unit_state=$(systemctl show -p LoadState -p ActiveState rustdesk.service) ||
+			   [[ $unit_state != *LoadState=not-found* || $unit_state != *ActiveState=inactive* ]]; then
+				systemctl stop rustdesk || true
+				systemctl disable rustdesk || true
+			fi
+			rm -f /etc/systemd/system/rustdesk.service /usr/lib/systemd/system/rustdesk.service || true
 			
 			# workaround temp dev build between 1.1.9 and 1.2.0
 			serverUser=$(ps -ef | grep -E 'rustdesk +--server' | grep -v 'sudo ' | awk '{print $1}' | head -1)

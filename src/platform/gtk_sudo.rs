@@ -29,6 +29,7 @@ use std::{
 };
 
 const EXIT_CODE: i32 = -1;
+const SHELL_SCRIPT_ARG: &str = "--shell-script";
 
 enum Message {
     PasswordPrompt((String, bool)),
@@ -36,6 +37,10 @@ enum Message {
     ErrorDialog(String),
     Cancel,
     Exit(i32),
+}
+
+pub(super) fn run_script(script: &str) -> ResultType<()> {
+    run(vec![SHELL_SCRIPT_ARG, script])
 }
 
 pub fn run(cmds: Vec<&str>) -> ResultType<()> {
@@ -465,6 +470,24 @@ fn ui_parent(
     Ok(())
 }
 
+fn shell_command(args: &[String], via_su: bool) -> String {
+    if let [flag, script] = args {
+        if flag == SHELL_SCRIPT_ARG {
+            return script.clone();
+        }
+    }
+    args.iter()
+        .map(|s| {
+            if via_su {
+                s.to_string()
+            } else {
+                quote_shell_arg(s, true)
+            }
+        })
+        .collect::<Vec<String>>()
+        .join(" ")
+}
+
 fn child(su_user: Option<String>, args: Vec<String>) -> ResultType<()> {
     // https://doc.rust-lang.org/std/env/consts/constant.OS.html
     let os = std::env::consts::OS;
@@ -476,17 +499,7 @@ fn child(su_user: Option<String>, args: Vec<String>) -> ResultType<()> {
     params.push(CMD_SH.to_string());
     params.push("-c".to_string());
 
-    let command = args
-        .iter()
-        .map(|s| {
-            if su_user.is_some() {
-                s.to_string()
-            } else {
-                quote_shell_arg(s, true)
-            }
-        })
-        .collect::<Vec<String>>()
-        .join(" ");
+    let command = shell_command(&args, su_user.is_some());
     let mut command = if bsd {
         let lc = match std::env::var("LC_ALL") {
             Ok(lc_all) => {
@@ -777,7 +790,8 @@ fn quote_shell_arg(arg: &str, add_splash_if_match: bool) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::quote_shell_arg;
+    use super::{quote_shell_arg, shell_command, SHELL_SCRIPT_ARG};
+    use std::process::Command;
 
     #[test]
     fn shell_arguments_quote_special_characters_and_escape_apostrophes() {
@@ -789,5 +803,30 @@ mod tests {
         assert_eq!(quote_shell_arg("[ab]", true), "'[ab]'");
         assert_eq!(quote_shell_arg("don't", true), "'don'\\''t'");
         assert_eq!(quote_shell_arg("don't", false), "don'\\''t");
+    }
+
+    #[test]
+    fn explicit_script_runs_all_commands_and_preserves_quoted_paths() {
+        let script = r"printf '%s\n' '/tmp/RustDesk'\''s config'; printf '%s\n' started;";
+        let args = [SHELL_SCRIPT_ARG.into(), script.into()];
+        for via_su in [false, true] {
+            let command = shell_command(&args, via_su);
+            let command = if via_su {
+                format!("sh -c '{}'", quote_shell_arg(&command, false))
+            } else {
+                command
+            };
+            let output = Command::new("sh").args(["-c", &command]).output().unwrap();
+            assert!(output.status.success(), "{output:?}");
+            assert_eq!(output.stdout, b"/tmp/RustDesk's config\nstarted\n");
+        }
+
+        let ordinary_arg = shell_command(&[script.into()], false);
+        let output = Command::new("sh")
+            .args(["-c", &ordinary_arg])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
     }
 }

@@ -9,6 +9,8 @@ mod mobile;
 mod peer_browser;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod remote_window;
+#[cfg(target_os = "linux")]
+mod service_footer;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod settings_page;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]

@@ -9,7 +9,6 @@ pub(super) fn Sidebar() -> Element {
     } else {
         current_help_cards()
     };
-    let service_status = (state.service_status)();
 
     rsx! {
         aside { class: if state.incoming_only { "desktop-rail home-sidebar home-sidebar-only flex flex-col overflow-y-auto" } else { "desktop-rail home-sidebar flex shrink-0 flex-col overflow-y-auto" },
@@ -31,8 +30,8 @@ pub(super) fn Sidebar() -> Element {
                     }
                 }
             }
-            if state.incoming_only {
-                ServiceStatus { status: service_status }
+            if state.incoming_only && !cfg!(target_os = "linux") {
+                ServiceStatus { status: (state.service_status)() }
             }
             if state.outgoing_only {
                 div { class: "mt-auto px-3 py-1.5",

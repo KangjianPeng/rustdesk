@@ -7,7 +7,7 @@ pub(super) fn HomePage() -> Element {
     let connected = state.ui_state.read().connected;
     let mut suggestions_open = use_signal(|| false);
     let mut peer_menu = use_signal(String::new);
-    rsx! {
+    let content = rsx! {
         div { class: "flex min-h-0 min-w-0 flex-1",
             onmousedown: move |_| {
                 suggestions_open.set(false);
@@ -27,7 +27,7 @@ pub(super) fn HomePage() -> Element {
                                 PeerBrowser { peer_menu }
                             }
                         }
-                        if !state.outgoing_only {
+                        if !state.outgoing_only && !cfg!(target_os = "linux") {
                             div { class: "home-status shrink-0",
                                 ServiceStatus { status: (state.service_status)() }
                             }
@@ -36,5 +36,18 @@ pub(super) fn HomePage() -> Element {
                 }
             }
         }
-    }
+    };
+    #[cfg(target_os = "linux")]
+    return rsx! {
+        div { class: "flex min-h-0 min-w-0 flex-1 flex-col",
+            {content}
+            if !state.outgoing_only && (!connected || state.incoming_only) {
+                div { class: "home-status shrink-0",
+                    super::service_footer::LinuxServiceFooter { status: (state.service_status)() }
+                }
+            }
+        }
+    };
+    #[cfg(not(target_os = "linux"))]
+    content
 }
