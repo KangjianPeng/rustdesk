@@ -26,20 +26,15 @@ Based on the information above, there are several optimizations and changes made
 
 ### Linux
 
-| GPU           | FFmpeg ram     |
-| ------------- | -------------- |
-| intel encode  | vaapi          |
-| intel decode  | vaapi          |
-| nvidia encode | vaapi, nvnec   |
-| nvidia decode | vaapi, nvdec   |
-| amd encode    | vaapi, amf     |
-| amd decode    | vaapi          |
+The runtime probe tests candidates with the local driver and FFmpeg build. It
+can probe VA-API and NVIDIA NVENC/NVDEC for H.264/H.265 encoding and decoding.
+These are candidates, not a per-GPU support matrix. The `hevc_vaapi` probe
+uses CQP to match the session encoder.
 
-#### Issue
-
-* vaapi: only tested on intel with `va-driver-all`, and hevc_vaapi encoding not supported on my pc
-* remove hevc_vaapi because of possible poor quality
-* amf: not tested, https://github.com/GPUOpen-LibrariesAndSDKs/AMF/issues/378
+On Linux the default `RUSTDESK_FFMPEG_LINK=auto` tries system FFmpeg through
+`pkg-config` first, then falls back to vcpkg. Set it to `system` or `vcpkg` to
+choose one explicitly. See the [branch build instructions](../../README.md#linux)
+for development packages and **Settings > Codec** for results on your system.
 
 ### MacOS
 

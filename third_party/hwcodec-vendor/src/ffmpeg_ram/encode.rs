@@ -258,6 +258,12 @@ impl Encoder {
                     ..Default::default()
                 });
                 codecs.push(CodecInfo {
+                    name: "hevc_vaapi".to_owned(),
+                    format: H265,
+                    priority: Priority::Good as _,
+                    ..Default::default()
+                });
+                codecs.push(CodecInfo {
                     name: "libx265".to_owned(),
                     format: H265,
                     priority: Priority::Soft as _,
@@ -317,6 +323,11 @@ impl Encoder {
                 let c = EncodeContext {
                     name: codec.name.clone(),
                     mc_name: codec.mc_name.clone(),
+                    rc: if codec.name == "hevc_vaapi" {
+                        RateControl::RC_CQP
+                    } else {
+                        ctx.rc
+                    },
                     ..ctx
                 };
 
