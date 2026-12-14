@@ -44,7 +44,17 @@ pub(super) struct DioxusUiState {
     pub(super) peer_name: String,
     #[cfg(any(target_os = "android", target_os = "ios"))]
     pub(super) chat: Arc<Vec<ChatMessage>>,
+    #[cfg(target_os = "android")]
+    pub(super) remote_permissions: Arc<std::collections::HashMap<String, bool>>,
+    #[cfg(target_os = "android")]
+    pub(super) voice_call: String,
+    #[cfg(target_os = "android")]
+    pub(super) recording: bool,
+    #[cfg(target_os = "android")]
+    pub(super) fingerprint: String,
     pub(super) displays: Vec<DisplayInfo>,
+    #[cfg(target_os = "android")]
+    pub(super) resolutions: Vec<Resolution>,
     pub(super) current_display: i32,
     #[cfg(any(test, target_os = "android", target_os = "ios"))]
     pub(super) frame_data_uri: Arc<str>,

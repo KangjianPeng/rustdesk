@@ -17,7 +17,10 @@ mod connection_dialog;
 #[cfg(target_os = "android")]
 use super::super::android_modal::AndroidModal;
 #[cfg(target_os = "android")]
-use icons::{Command, LockKeyhole, PanelsTopLeft, Plus};
+use icons::{
+    Check, Command, LockKeyhole, MonitorCog, PanelsTopLeft, Phone, Plus, Power, Video, Volume1,
+    Volume2,
+};
 
 #[derive(Clone, Copy)]
 struct MobileTab {
@@ -689,12 +692,45 @@ fn MobileRemotePage() -> Element {
     let mut actions_open = use_signal(|| false);
     #[cfg(target_os = "android")]
     let mut confirm_disconnect = use_signal(|| false);
+    #[cfg(target_os = "android")]
+    let mut confirm_restart = use_signal(|| false);
+    #[cfg(target_os = "android")]
+    let mut display_options_open = use_signal(|| false);
+    #[cfg(target_os = "android")]
+    let mut options_revision = use_signal(|| 0u32);
+    #[cfg(target_os = "android")]
+    let custom_quality = use_signal(|| {
+        session
+            .peek()
+            .as_ref()
+            .and_then(|active| active.get_custom_image_quality().first().copied())
+            .unwrap_or(50)
+            .to_string()
+    });
+    #[cfg(target_os = "android")]
+    let custom_fps = use_signal(|| {
+        session
+            .peek()
+            .as_ref()
+            .and_then(|active| active.get_option(OPTION_CUSTOM_FPS.to_owned()).parse::<i32>().ok())
+            .unwrap_or(30)
+            .to_string()
+    });
+    #[cfg(target_os = "android")]
+    let mut custom_quality_error = use_signal(String::new);
     let session_info = session.read();
     let peer_is_android = session_info.as_ref().is_some_and(|active| {
         active
             .get_platform(true)
             .to_ascii_lowercase()
             .contains("android")
+    });
+    #[cfg(target_os = "android")]
+    let peer_supports_restart = session_info.as_ref().is_some_and(|active| {
+        matches!(
+            active.get_platform(true).to_ascii_lowercase().as_str(),
+            "windows" | "linux" | "macos"
+        )
     });
     let local_touch_mode = crate::ui_interface::get_local_option(OPTION_TOUCH_MODE.to_owned());
     let initial_touch_mode = if peer_is_android {
@@ -712,6 +748,18 @@ fn MobileRemotePage() -> Element {
         .read()
         .as_ref()
         .is_some_and(mobile_session_can_control);
+    #[cfg(target_os = "android")]
+    let show_quality_monitor = session
+        .peek()
+        .as_ref()
+        .is_some_and(|active| active.get_toggle_option("show-quality-monitor".to_owned()));
+    #[cfg(not(target_os = "android"))]
+    let show_quality_monitor = false;
+    #[cfg(target_os = "android")]
+    let keyboard_permission = session
+        .read()
+        .as_ref()
+        .is_some_and(|active| active.server_keyboard_enabled.read().is_ok_and(|enabled| *enabled));
     let display_count = status.displays.len();
     let current_display = status.current_display;
     let android = cfg!(target_os = "android");
@@ -758,7 +806,7 @@ fn MobileRemotePage() -> Element {
             },
             main { class: "relative flex min-h-0 flex-1 items-center justify-center overflow-hidden",
                 class: if !toolbar_visible() { "mobile-toolbar-collapsed" } else { "" },
-                MobileRemoteSurface { touch_mode: touch_mode(), peer_is_android }
+                MobileRemoteSurface { touch_mode: touch_mode(), peer_is_android, show_quality_monitor }
                 if gesture_help() {
                     MobileRemoteOverlay { id: "android-gesture-dialog", title: "Touch gestures", legacy_aside: true, on_dismiss: move |_| gesture_help.set(false),
                         legacy_class: "mobile-overlay z-20 overflow-y-auto overscroll-contain rounded-xl border border-border bg-card p-4 text-sm text-card-foreground shadow-lg",
@@ -782,6 +830,42 @@ fn MobileRemotePage() -> Element {
                                         MessageSquare { class: "size-5 shrink-0" }
                                         span { {tr("Text chat")} }
                                     }
+                                    if status.remote_permissions.get("audio") != Some(&false) {
+                                        Button { variant: ButtonVariant::Ghost, onclick: move |_| if let Some(active) = session.read().as_ref() {
+                                            if state.ui_state.read().voice_call.is_empty() { active.request_voice_call(); } else { active.close_voice_call(); }
+                                            actions_open.set(false);
+                                        },
+                                            Phone { class: "size-5 shrink-0" }
+                                            span { {tr(if status.voice_call.is_empty() { "Voice call" } else { "End voice call" })} }
+                                        }
+                                    }
+                                    if status.remote_permissions.get("recording") != Some(&false) || status.recording {
+                                        Button { variant: ButtonVariant::Ghost, onclick: move |_| if let Some(active) = session.read().as_ref() {
+                                            active.record_screen(!state.ui_state.read().recording);
+                                            actions_open.set(false);
+                                        },
+                                            Video { class: "size-5 shrink-0" }
+                                            span { {tr(if status.recording { "Stop session recording" } else { "Start session recording" })} }
+                                        }
+                                    }
+                                    if !status.fingerprint.is_empty() {
+                                        Button { variant: ButtonVariant::Ghost, onclick: move |_| {
+                                            copy_text_to_clipboard(state.ui_state.read().fingerprint.clone());
+                                            actions_open.set(false);
+                                        },
+                                            Copy { class: "size-5 shrink-0" }
+                                            span { {tr("Copy Fingerprint")} }
+                                        }
+                                    }
+                                    if peer_supports_restart && can_control && status.remote_permissions.get("restart") != Some(&false) {
+                                        Button { variant: ButtonVariant::Ghost, onclick: move |_| {
+                                            actions_open.set(false);
+                                            confirm_restart.set(true);
+                                        },
+                                            icons::RotateCcw { class: "size-5 shrink-0" }
+                                            span { {tr("Restart remote device")} }
+                                        }
+                                    }
                                     if display_count > 1 {
                                         Button { variant: ButtonVariant::Ghost,
                                             onclick: move |_| if let Some(active) = session.read().as_ref() {
@@ -803,6 +887,27 @@ fn MobileRemotePage() -> Element {
                                         },
                                             PanelsTopLeft { class: "size-5 shrink-0" }
                                             span { {tr("Apps")} }
+                                        }
+                                        Button { variant: ButtonVariant::Ghost, onclick: move |_| {
+                                            if let Some(active) = session.read().as_ref() { send_mobile_control_key(active.clone(), ControlKey::VolumeUp); }
+                                            actions_open.set(false);
+                                        },
+                                            Volume2 { class: "size-5 shrink-0" }
+                                            span { {tr("Volume up")} }
+                                        }
+                                        Button { variant: ButtonVariant::Ghost, onclick: move |_| {
+                                            if let Some(active) = session.read().as_ref() { send_mobile_control_key(active.clone(), ControlKey::VolumeDown); }
+                                            actions_open.set(false);
+                                        },
+                                            Volume1 { class: "size-5 shrink-0" }
+                                            span { {tr("Volume down")} }
+                                        }
+                                        Button { variant: ButtonVariant::Ghost, onclick: move |_| {
+                                            if let Some(active) = session.read().as_ref() { send_mobile_control_key(active.clone(), ControlKey::Power); }
+                                            actions_open.set(false);
+                                        },
+                                            Power { class: "size-5 shrink-0" }
+                                            span { {tr("Power")} }
                                         }
                                     }
                                     if can_control {
@@ -842,6 +947,166 @@ fn MobileRemotePage() -> Element {
                     #[cfg(not(target_os = "android"))]
                     let actions = rsx! {};
                     actions
+                }
+                {
+                    #[cfg(target_os = "android")]
+                    let display_options = if display_options_open() {
+                        let _ = options_revision();
+                        let quality = session.peek().as_ref().map(|active| active.get_image_quality()).unwrap_or_default();
+                        let quality = if quality.is_empty() { "balanced" } else { quality.as_str() };
+                        let codec = session.peek().as_ref().map(|active| active.get_option(OPTION_CODEC_PREFERENCE.to_owned())).unwrap_or_default();
+                        let codec = if codec.is_empty() { "auto" } else { codec.as_str() };
+                        let codecs = session.peek().as_ref().map(|active| active.alternative_codecs()).unwrap_or_default();
+                        let current_resolution = usize::try_from(current_display).ok().and_then(|index| status.displays.get(index)).map(|display| {
+                            let scale = if display.scale.is_finite() && display.scale > 0.0 { display.scale } else { 1.0 };
+                            ((display.width as f64 / scale) as i32, (display.height as f64 / scale) as i32)
+                        });
+                        let resolutions = status.resolutions.clone();
+                        let resolution_supported = session.peek().as_ref().is_some_and(|active| {
+                            active.get_peer_version() >= hbb_common::get_version_number("1.2.0")
+                        });
+                        rsx! {
+                            AndroidModal { id: "android-display-options-dialog", title: "Display options", sheet: true, dismiss_on_backdrop: true, on_dismiss: move |_| display_options_open.set(false),
+                                div { class: "android-display-options",
+                                    if status.displays.len() > 1 {
+                                        section {
+                                            h3 { {tr("Select Monitor")} }
+                                            for (index, display) in status.displays.iter().enumerate() {
+                                                MobileSessionOption {
+                                                    label: format!("{} · {} × {}", index + 1, display.width, display.height),
+                                                    checked: current_display == index as i32,
+                                                    radio: true,
+                                                    disabled: !display.online,
+                                                    onclick: move |_| {
+                                                        if let Some(active) = session.peek().as_ref() { active.switch_display(index as i32); }
+                                                        display_options_open.set(false);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    section {
+                                        h3 { {tr("Image Quality")} }
+                                        for (value, label) in [("best", "Good image quality"), ("balanced", "Balanced"), ("low", "Optimize reaction time"), ("custom", "Custom")] {
+                                            MobileSessionOption {
+                                                label: tr(label), checked: quality == value, radio: true,
+                                                onclick: move |_| {
+                                                    if let Some(active) = session.peek().as_ref() { active.save_image_quality(value.to_owned()); }
+                                                    options_revision += 1;
+                                                }
+                                            }
+                                        }
+                                        if quality == "custom" {
+                                            form { class: "android-custom-quality grid grid-cols-[minmax(0,1fr)_5rem] items-center gap-2 px-2", onsubmit: move |event| {
+                                                event.prevent_default();
+                                                let bitrate = event.get_first("android-custom-quality").and_then(|value| match value {
+                                                    FormValue::Text(value) if !value.trim().is_empty() => Some(value),
+                                                    _ => None,
+                                                }).unwrap_or_else(|| custom_quality()).trim().parse::<i32>().ok();
+                                                let fps = event.get_first("android-custom-fps").and_then(|value| match value {
+                                                    FormValue::Text(value) if !value.trim().is_empty() => Some(value),
+                                                    _ => None,
+                                                }).unwrap_or_else(|| custom_fps()).trim().parse::<i32>().ok();
+                                                let Some((bitrate, fps)) = bitrate.zip(fps).filter(|(bitrate, fps)| (1..=100).contains(bitrate) && (5..=120).contains(fps)) else {
+                                                    custom_quality_error.set("Enter a bitrate between 1 and 100 and an FPS between 5 and 120.".to_owned());
+                                                    return;
+                                                };
+                                                if let Some(active) = session.peek().as_ref() {
+                                                    active.save_custom_image_quality(bitrate);
+                                                    active.set_custom_fps(fps);
+                                                    custom_quality_error.set(String::new());
+                                                }
+                                            },
+                                                label { r#for: "android-custom-quality", {tr("Bitrate (%)")} }
+                                                input { id: "android-custom-quality", name: "android-custom-quality", r#type: "number", min: "1", max: "100", class: "h-10 rounded-md border border-input bg-background px-2 text-foreground", placeholder: "{custom_quality()}" }
+                                                label { r#for: "android-custom-fps", "FPS" }
+                                                input { id: "android-custom-fps", name: "android-custom-fps", r#type: "number", min: "5", max: "120", class: "h-10 rounded-md border border-input bg-background px-2 text-foreground", placeholder: "{custom_fps()}" }
+                                                if !custom_quality_error().is_empty() { p { class: "col-span-2 text-xs text-destructive", role: "alert", {tr(&custom_quality_error())} } }
+                                                Button { css_class: "col-span-2", button_type: "submit", {tr("Save")} }
+                                            }
+                                        }
+                                    }
+                                    section {
+                                        h3 { {tr("Codec")} }
+                                        for (value, label, supported) in [("auto", "Auto", true), ("vp8", "VP8", codecs.0), ("vp9", "VP9", true), ("av1", "AV1", codecs.1), ("h264", "H264", codecs.2), ("h265", "H265", codecs.3)] {
+                                            if supported {
+                                                MobileSessionOption {
+                                                    label: label.to_owned(), checked: codec == value, radio: true,
+                                                    onclick: move |_| if let Some(active) = session.peek().as_ref() {
+                                                        active.set_option(OPTION_CODEC_PREFERENCE.to_owned(), value.to_owned());
+                                                        active.update_supported_decodings();
+                                                        options_revision += 1;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if status.current_display >= 0 && status.resolutions.len() > 1 {
+                                        section {
+                                            h3 { {tr("Resolution")} }
+                                            for resolution in resolutions.into_iter().filter(|resolution| resolution.width > 0 && resolution.height > 0) {
+                                                MobileSessionOption {
+                                                    label: format!("{} × {}", resolution.width, resolution.height),
+                                                    checked: current_resolution == Some((resolution.width, resolution.height)),
+                                                    radio: true,
+                                                    disabled: !can_control || !resolution_supported,
+                                                    onclick: move |_| if let Some(active) = session.peek().as_ref() {
+                                                        active.change_resolution(current_display, resolution.width, resolution.height);
+                                                        display_options_open.set(false);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    section {
+                                        h3 { {tr("Options")} }
+                                        MobileSessionOption {
+                                            label: tr("Show quality monitor"),
+                                            checked: session.peek().as_ref().is_some_and(|active| active.get_toggle_option("show-quality-monitor".to_owned())),
+                                            onclick: move |_| { if let Some(active) = session.peek().as_ref() { active.toggle_option("show-quality-monitor".to_owned()); } options_revision += 1; }
+                                        }
+                                        MobileSessionOption {
+                                            label: tr("Show remote cursor"),
+                                            checked: session.peek().as_ref().is_some_and(|active| active.get_toggle_option("show-remote-cursor".to_owned())),
+                                            onclick: move |_| { if let Some(active) = session.peek().as_ref() { active.toggle_option("show-remote-cursor".to_owned()); } options_revision += 1; }
+                                        }
+                                        MobileSessionOption {
+                                            label: tr("Zoom cursor"),
+                                            checked: session.peek().as_ref().is_some_and(|active| active.get_toggle_option("zoom-cursor".to_owned())),
+                                            onclick: move |_| { if let Some(active) = session.peek().as_ref() { active.toggle_option("zoom-cursor".to_owned()); } options_revision += 1; }
+                                        }
+                                        if status.remote_permissions.get("audio") != Some(&false) {
+                                            MobileSessionOption {
+                                                label: tr("Mute"), checked: session.peek().as_ref().is_some_and(|active| active.get_toggle_option("disable-audio".to_owned())),
+                                                onclick: move |_| { if let Some(active) = session.peek().as_ref() { active.toggle_option("disable-audio".to_owned()); } options_revision += 1; }
+                                            }
+                                        }
+                                        if status.remote_permissions.get("clipboard") != Some(&false) {
+                                            MobileSessionOption {
+                                                label: tr("Disable clipboard"), checked: session.peek().as_ref().is_some_and(|active| active.get_toggle_option("disable-clipboard".to_owned())), disabled: !can_control,
+                                                onclick: move |_| { if let Some(active) = session.peek().as_ref() { active.toggle_option("disable-clipboard".to_owned()); } options_revision += 1; }
+                                            }
+                                        }
+                                        if keyboard_permission {
+                                            MobileSessionOption {
+                                                label: tr("View only"), checked: !can_control,
+                                                onclick: move |_| { if let Some(active) = session.peek().as_ref() { active.toggle_option("view-only".to_owned()); } options_revision += 1; }
+                                            }
+                                            if !peer_is_android {
+                                                MobileSessionOption {
+                                                    label: tr("Lock after session end"), checked: session.peek().as_ref().is_some_and(|active| active.get_toggle_option("lock-after-session-end".to_owned())), disabled: !can_control,
+                                                    onclick: move |_| { if let Some(active) = session.peek().as_ref() { active.toggle_option("lock-after-session-end".to_owned()); } options_revision += 1; }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else { rsx! {} };
+                    #[cfg(not(target_os = "android"))]
+                    let display_options = rsx! {};
+                    display_options
                 }
                 if !android && actions_open() {
                     MobileRemoteOverlay { id: "android-actions-dialog", title: "More actions", content_class: "android-modal-content mobile-actions", on_dismiss: move |_| actions_open.set(false),
@@ -939,6 +1204,20 @@ fn MobileRemotePage() -> Element {
             {
                 #[cfg(target_os = "android")]
                 let confirmation = rsx! {
+                    if confirm_restart() {
+                        AndroidModal { id: "android-restart-dialog", title: "Restart remote device", dismiss_on_backdrop: true, on_dismiss: move |_| confirm_restart.set(false),
+                            div { class: "android-modal-content",
+                                p { class: "text-muted-foreground", {tr("Are you sure you want to restart the remote device?")} }
+                                div { class: "android-modal-footer",
+                                    Button { variant: ButtonVariant::Outline, onclick: move |_| confirm_restart.set(false), {tr("Cancel")} }
+                                    Button { onclick: move |_| {
+                                        if let Some(active) = session.peek().as_ref() { active.restart_remote_device(); }
+                                        confirm_restart.set(false);
+                                    }, {tr("Restart remote device")} }
+                                }
+                            }
+                        }
+                    }
                     if confirm_disconnect() {
                         AndroidModal { id: "android-disconnect-dialog", title: "Disconnect", dismiss_on_backdrop: true, on_dismiss: move |_| confirm_disconnect.set(false),
                             div { class: "android-modal-content",
@@ -957,6 +1236,13 @@ fn MobileRemotePage() -> Element {
             }
             if toolbar_visible() && android {
                 nav { class: "android-remote-toolbar", aria_label: tr("Remote controls"),
+                    Button { css_class: "mobile-icon-button android-toolbar-icon text-destructive hover:bg-destructive/10 hover:text-destructive", variant: ButtonVariant::Ghost, title: "Disconnect", aria_label: "Disconnect", onclick: move |_| {
+                        #[cfg(target_os = "android")]
+                        confirm_disconnect.set(true);
+                        #[cfg(not(target_os = "android"))]
+                        close_mobile_session(state);
+                    }, X { class: "size-5" } }
+                    div { class: "android-toolbar-scroll",
                     if peer_is_android && can_control {
                         Button { css_class: "android-remote-tool", variant: ButtonVariant::Ghost, title: "Back", aria_label: "Back",
                             onclick: move |_| if let Some(active) = session.read().as_ref() { send_mobile_back(active); },
@@ -976,17 +1262,28 @@ fn MobileRemotePage() -> Element {
                             span { {tr("Keyboard")} }
                         }
                         if !peer_is_android {
-                            Button { css_class: "android-remote-tool bg-accent text-accent-foreground", variant: ButtonVariant::Ghost, title: mode_label, aria_label: mode_label,
+                            Button { css_class: if touch_mode() { "android-remote-tool bg-accent text-accent-foreground" } else { "android-remote-tool" }, variant: ButtonVariant::Ghost, title: mode_label, aria_label: mode_label,
                                 onclick: toggle_touch_mode,
                                 if touch_mode() { Hand { class: "size-5" } } else { MousePointer2 { class: "size-5" } }
                                 span { {tr(mode_label)} }
                             }
                         }
                     }
+                    Button { css_class: "android-remote-tool", variant: ButtonVariant::Ghost, title: "Text chat", aria_label: "Text chat",
+                        onclick: move |_| { actions_open.set(false); chat_open.set(true); },
+                        MessageSquare { class: "size-5" }
+                        span { {tr("Text chat")} }
+                    }
                     Button { css_class: "android-remote-tool", variant: ButtonVariant::Ghost, title: "More actions", aria_label: "More actions",
                         onclick: move |_| actions_open.set(true),
                         Ellipsis { class: "size-5" }
                         span { {tr("More")} }
+                    }
+                    Button { css_class: "android-remote-tool", variant: ButtonVariant::Ghost, title: "Display options", aria_label: "Display options",
+                        onclick: move |_| display_options_open.set(true),
+                        MonitorCog { class: "size-5" }
+                        span { {tr("Display options")} }
+                    }
                     }
                     Button { css_class: "mobile-icon-button android-hide-toolbar", variant: ButtonVariant::Ghost, title: "Hide Toolbar", aria_label: "Hide Toolbar",
                         onclick: move |_| toolbar_visible.set(false),
@@ -1061,6 +1358,29 @@ fn MobileRemotePage() -> Element {
                     Button { css_class: "mobile-icon-button", variant: ButtonVariant::Ghost, title: "Hide Toolbar", aria_label: "Hide Toolbar", onclick: move |_| toolbar_visible.set(false), ChevronDown { class: "size-5" } }
                 }
             }
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
+#[component]
+fn MobileSessionOption(
+    label: String,
+    checked: bool,
+    #[props(default)] radio: bool,
+    #[props(default)] disabled: bool,
+    onclick: EventHandler<dioxus::prelude::MouseEvent>,
+) -> Element {
+    rsx! {
+        button {
+            class: "android-session-option",
+            r#type: "button",
+            role: if radio { "menuitemradio" } else { "menuitemcheckbox" },
+            aria_checked: checked,
+            disabled,
+            onclick,
+            span { class: if radio { "flex size-5 shrink-0 items-center justify-center rounded-full border border-input" } else { "flex size-5 shrink-0 items-center justify-center rounded-sm border border-input" }, if checked { Check { class: "size-3.5" } } }
+            span { class: "min-w-0 flex-1", {tr(&label)} }
         }
     }
 }
@@ -1181,6 +1501,20 @@ fn send_mobile_apps(session: Session<DioxusHandler>) {
     });
 }
 
+#[cfg(target_os = "android")]
+fn send_mobile_control_key(session: Session<DioxusHandler>, key: ControlKey) {
+    let mut event = KeyEvent::new();
+    event.mode = KeyboardMode::Legacy.into();
+    event.down = true;
+    event.set_control_key(key);
+    session.send_key_event(&event);
+    spawn(async move {
+        hbb_common::tokio::time::sleep(Duration::from_millis(100)).await;
+        event.down = false;
+        session.send_key_event(&event);
+    });
+}
+
 fn touch_client_point(data: &TouchData) -> Option<(f64, f64)> {
     let touch = data
         .touches()
@@ -1241,15 +1575,16 @@ fn send_trackpad_click(
 }
 
 #[component]
-fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool) -> Element {
+fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool, show_quality_monitor: bool) -> Element {
     let state = use_context::<super::super::state::AppState>();
     let session = state.session;
     let ui_state = state.ui_state;
-    let (geometry, frame_data_uri) = {
+    let (geometry, frame_data_uri, quality_message) = {
         let status = ui_state.read();
         (
             InputGeometry::from_state(&status),
             status.frame_data_uri.clone(),
+            status.message.clone(),
         )
     };
     let gesture = use_hook(|| Rc::new(Cell::new(MobileTouchGesture::Idle)));
@@ -1544,6 +1879,9 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool) -> Element {
                 class: "pointer-events-none absolute inset-0 block h-full w-full object-contain",
                 src: "{frame_data_uri}",
                 alt: "Remote desktop",
+            }
+            if show_quality_monitor && quality_message.ends_with(" FPS") {
+                aside { class: "pointer-events-none absolute right-3 top-3 z-10 rounded-lg border border-border/70 bg-card/90 px-3 py-1.5 text-xs font-medium tabular-nums text-foreground shadow-md", aria_label: tr("Quality monitor"), role: "status", "{quality_message}" }
             }
             {mobile_cursor_overlay(geometry, ui_state, session)}
         }

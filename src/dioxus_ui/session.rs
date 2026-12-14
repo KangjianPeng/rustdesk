@@ -169,10 +169,16 @@ impl InvokeUiSession for DioxusHandler {
             state.width = display.width;
             state.height = display.height;
             #[cfg(target_os = "android")]
-            if let Some(info) = state.displays.get_mut(display.display.max(0) as usize) {
-                info.x = display.x;
-                info.y = display.y;
-                info.cursor_embedded = display.cursor_embedded;
+            {
+                if let Some(info) = state.displays.get_mut(display.display.max(0) as usize) {
+                    info.x = display.x;
+                    info.y = display.y;
+                    info.width = display.width;
+                    info.height = display.height;
+                    info.cursor_embedded = display.cursor_embedded;
+                    info.original_resolution = display.original_resolution.clone();
+                }
+                state.resolutions = display.resolutions.resolutions.clone();
             }
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             {
@@ -199,6 +205,13 @@ impl InvokeUiSession for DioxusHandler {
                 state.peer_name = peer_info.username.clone();
                 Arc::make_mut(&mut state.remote).resolutions =
                     peer_info.resolutions.resolutions.clone();
+            }
+            #[cfg(target_os = "android")]
+            {
+                state.resolutions = peer_info.resolutions.resolutions.clone();
+                state.voice_call.clear();
+                state.recording = false;
+                Arc::make_mut(&mut state.remote_permissions).clear();
             }
         });
     }
@@ -232,6 +245,10 @@ impl InvokeUiSession for DioxusHandler {
             Arc::make_mut(&mut state.remote)
                 .permissions
                 .insert(name.to_owned(), value);
+        });
+        #[cfg(target_os = "android")]
+        self.update(|state| {
+            Arc::make_mut(&mut state.remote_permissions).insert(name.to_owned(), value);
         });
     }
 
@@ -287,7 +304,12 @@ impl InvokeUiSession for DioxusHandler {
         });
     }
 
-    fn set_fingerprint(&self, _fingerprint: String) {}
+    fn set_fingerprint(&self, fingerprint: String) {
+        #[cfg(target_os = "android")]
+        self.update(|state| state.fingerprint = fingerprint);
+        #[cfg(not(target_os = "android"))]
+        let _ = fingerprint;
+    }
 
     fn job_error(&self, _id: i32, _err: String, _file_num: i32) {}
 
@@ -437,11 +459,15 @@ impl InvokeUiSession for DioxusHandler {
         self.update(|state| {
             Arc::make_mut(&mut state.remote).voice_call = "Voice call connected".to_owned()
         });
+        #[cfg(target_os = "android")]
+        self.update(|state| state.voice_call = "Voice call connected".to_owned());
     }
 
     fn on_voice_call_closed(&self, _reason: &str) {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         self.update(|state| Arc::make_mut(&mut state.remote).voice_call.clear());
+        #[cfg(target_os = "android")]
+        self.update(|state| state.voice_call.clear());
     }
 
     fn on_voice_call_waiting(&self) {
@@ -450,6 +476,8 @@ impl InvokeUiSession for DioxusHandler {
             Arc::make_mut(&mut state.remote).voice_call =
                 "Waiting for voice call response".to_owned()
         });
+        #[cfg(target_os = "android")]
+        self.update(|state| state.voice_call = "Waiting for voice call response".to_owned());
     }
 
     fn on_voice_call_incoming(&self) {}
@@ -469,6 +497,8 @@ impl InvokeUiSession for DioxusHandler {
     fn update_record_status(&self, start: bool) {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         self.update(|state| Arc::make_mut(&mut state.remote).recording = start);
+        #[cfg(target_os = "android")]
+        self.update(|state| state.recording = start);
     }
 
     fn printer_request(&self, _id: i32, _path: String) {}
