@@ -482,7 +482,7 @@ const OPTION_ENABLE_DRM_DISPLAY_WAKE: &str = "enable-drm-display-wake";
 #[cfg(feature = "drm-wake")]
 const DRM_WAKE_MIN_GAP: std::time::Duration = std::time::Duration::from_secs(20);
 #[cfg(feature = "drm-wake")]
-const DRM_WAKE_DEVICE_SETTLE: std::time::Duration = std::time::Duration::from_millis(400);
+const DRM_WAKE_DEVICE_SETTLE: std::time::Duration = std::time::Duration::from_millis(1500);
 #[cfg(feature = "drm-wake")]
 const DRM_WAKE_RECHECK_TOTAL: std::time::Duration = std::time::Duration::from_secs(3);
 #[cfg(feature = "drm-wake")]
@@ -553,8 +553,8 @@ fn drm_wake_displays(reason: &str) -> bool {
         }
     };
 
-    // A FRESH uinput device is not bound yet; events written before udev binds it are lost. Measured
-    // back to back: with this pause the panel went `disabled -> enabled`, without it it did not.
+    // Events sent before the compositor opens the new device are lost. Udev rules such as
+    // input-remapper's autoload can delay delivery of the device to the compositor.
     std::thread::sleep(DRM_WAKE_DEVICE_SETTLE);
 
     // +1 then -1: activity with zero net displacement. emit() appends the SYN_REPORT itself.
