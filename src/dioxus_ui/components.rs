@@ -13,40 +13,29 @@ pub(super) enum UiIconName {
     Cpu,
     Monitor,
     User,
+    #[cfg(target_os = "windows")]
     Printer,
     Info,
 }
 
 #[component]
 pub(super) fn UiIcon(icon: UiIconName) -> Element {
-    rsx! {
-        if icon == UiIconName::BookUser {
-            BookUser { class: "block h-4 w-4 shrink-0 [&_svg]:block [&_svg]:size-full" }
-        } else if icon == UiIconName::History {
-            History { class: "block h-4 w-4 shrink-0 [&_svg]:block [&_svg]:size-full" }
-        } else if icon == UiIconName::Radar {
-            Radar { class: "block h-4 w-4 shrink-0 [&_svg]:block [&_svg]:size-full" }
-        } else if icon == UiIconName::Star {
-            Star { class: "block h-4 w-4 shrink-0 [&_svg]:block [&_svg]:size-full" }
-        } else if icon == UiIconName::Users {
-            Users { class: "block h-4 w-4 shrink-0 [&_svg]:block [&_svg]:size-full" }
-        } else if icon == UiIconName::Settings {
-            Settings { class: "block h-4 w-4 shrink-0 [&_svg]:block [&_svg]:size-full" }
-        } else if icon == UiIconName::Shield {
-            Shield { class: "block h-4 w-4 shrink-0 [&_svg]:block [&_svg]:size-full" }
-        } else if icon == UiIconName::Network {
-            Network { class: "block h-4 w-4 shrink-0 [&_svg]:block [&_svg]:size-full" }
-        } else if icon == UiIconName::Cpu {
-            Cpu { class: "block h-4 w-4 shrink-0 [&_svg]:block [&_svg]:size-full" }
-        } else if icon == UiIconName::Monitor {
-            Monitor { class: "block h-4 w-4 shrink-0 [&_svg]:block [&_svg]:size-full" }
-        } else if icon == UiIconName::User {
-            User { class: "block h-4 w-4 shrink-0 [&_svg]:block [&_svg]:size-full" }
-        } else if icon == UiIconName::Printer {
-            Printer { class: "block h-4 w-4 shrink-0 [&_svg]:block [&_svg]:size-full" }
-        } else {
-            Info { class: "block h-4 w-4 shrink-0 [&_svg]:block [&_svg]:size-full" }
-        }
+    const SIZE: &str = "block size-4 shrink-0";
+    match icon {
+        UiIconName::BookUser => rsx! { BookUser { class: SIZE } },
+        UiIconName::History => rsx! { History { class: SIZE } },
+        UiIconName::Radar => rsx! { Radar { class: SIZE } },
+        UiIconName::Star => rsx! { Star { class: SIZE } },
+        UiIconName::Users => rsx! { Users { class: SIZE } },
+        UiIconName::Settings => rsx! { Settings { class: SIZE } },
+        UiIconName::Shield => rsx! { Shield { class: SIZE } },
+        UiIconName::Network => rsx! { Network { class: SIZE } },
+        UiIconName::Cpu => rsx! { Cpu { class: SIZE } },
+        UiIconName::Monitor => rsx! { Monitor { class: SIZE } },
+        UiIconName::User => rsx! { User { class: SIZE } },
+        #[cfg(target_os = "windows")]
+        UiIconName::Printer => rsx! { icons::Printer { class: SIZE } },
+        UiIconName::Info => rsx! { Info { class: SIZE } },
     }
 }
 

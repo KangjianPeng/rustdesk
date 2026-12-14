@@ -27,7 +27,7 @@ pub(in crate::dioxus_ui::views) fn RemoteDesktop(
                     span { class: "hidden max-w-[35%] overflow-hidden text-ellipsis whitespace-nowrap text-xs text-muted-foreground min-[841px]:inline", "{status.message}" }
                 }
                 Button {
-                    css_class: "h-7 rounded-md bg-destructive px-3 text-xs text-white hover:bg-destructive/90",
+                    css_class: "h-8 px-3 text-xs",
                     variant: ButtonVariant::Destructive,
                     size: ButtonSize::Sm,
                     onclick: move |_| {
@@ -53,8 +53,8 @@ pub(in crate::dioxus_ui::views) fn RemoteDesktop(
                 div { class: "flex shrink-0 flex-wrap gap-[7px] border-t border-border bg-card p-2",
                     for (index, display) in status.displays.iter().enumerate() {
                         Button {
-                            css_class: if status.current_display == index as i32 { "min-h-[30px] rounded border border-primary bg-primary px-2.5 text-[11px] text-primary-foreground" } else { "min-h-[30px] rounded border border-border bg-secondary px-2.5 text-[11px] text-foreground" },
-                            variant: ButtonVariant::Secondary,
+                            css_class: "min-h-8 px-2.5 text-xs",
+                            variant: if status.current_display == index as i32 { ButtonVariant::default() } else { ButtonVariant::Outline },
                             size: ButtonSize::Sm,
                             disabled: !display.online,
                             onclick: move |_| if let Some(active) = session.read().as_ref() { active.switch_display(index as i32); },

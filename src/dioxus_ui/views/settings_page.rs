@@ -3,6 +3,16 @@ use super::super::prelude::*;
 #[component]
 pub(super) fn SettingsPage(page: String) -> Element {
     let state = use_context::<super::super::state::AppState>();
+    let mut active_page = state.active_page;
+    let show_account = !hbb_common::config::is_disable_account();
+    let sections = super::SETTINGS_SECTIONS
+        .iter()
+        .copied()
+        .filter(|(id, _, _)| *id != "settings:account" || show_account);
+    let heading = sections
+        .clone()
+        .find(|(id, _, _)| *id == page)
+        .map(|(_, label, _)| label);
     let is_display = page == "settings:display";
     let unlock_label = match page.as_str() {
         "settings:security" => Some("Unlock Security Settings"),
@@ -24,22 +34,25 @@ pub(super) fn SettingsPage(page: String) -> Element {
             aside { class: "desktop-rail flex shrink-0 flex-col overflow-y-auto",
                 h2 { class: "desktop-rail-heading", {tr("Settings")} }
                 nav { class: "desktop-settings-nav", aria_label: tr("Settings"),
-                    SettingTab { page: "general", label: "General", icon: UiIconName::Settings, selected: page == "settings:general" }
-                    SettingTab { page: "security", label: "Security", icon: UiIconName::Shield, selected: page == "settings:security" }
-                    SettingTab { page: "network", label: "Network", icon: UiIconName::Network, selected: page == "settings:network" }
-                    SettingTab { page: "codec", label: "Codec", icon: UiIconName::Cpu, selected: page == "settings:codec" }
-                    SettingTab { page: "display", label: "Display", icon: UiIconName::Monitor, selected: page == "settings:display" }
-                    if !hbb_common::config::is_disable_account() {
-                        SettingTab { page: "account", label: "Account", icon: UiIconName::User, selected: page == "settings:account" }
+                    for (id, label, icon) in sections {
+                        button {
+                            key: "{id}",
+                            class: "desktop-settings-tab",
+                            r#type: "button",
+                            aria_label: format!("{} {}", tr("Settings"), tr(label)),
+                            aria_current: (page == id).then_some("page"),
+                            onclick: move |_| active_page.set(id.to_owned()),
+                            UiIcon { icon }
+                            span { {tr(label)} }
+                        }
                     }
-                    if cfg!(target_os = "windows") {
-                        SettingTab { page: "printer", label: "Printer", icon: UiIconName::Printer, selected: page == "settings:printer" }
-                    }
-                    SettingTab { page: "about", label: "About", icon: UiIconName::Info, selected: page == "settings:about" }
                 }
             }
-            section { class: "min-h-0 min-w-0 flex-1 overflow-auto",
+            section { class: "desktop-settings-workspace min-h-0 min-w-0 flex-1 overflow-auto",
                 div { class: "desktop-settings-content", "data-display": is_display.then_some("true"),
+                    if let Some(label) = heading {
+                        h1 { class: "text-xl font-semibold", {tr(label)} }
+                    }
                     if let Some(label) = unlock_label {
                         super::super::settings::SettingsLock { key: "{label}", label, {content} }
                     } else {
@@ -47,27 +60,6 @@ pub(super) fn SettingsPage(page: String) -> Element {
                     }
                 }
             }
-        }
-    }
-}
-
-#[component]
-fn SettingTab(
-    page: &'static str,
-    label: &'static str,
-    icon: UiIconName,
-    selected: bool,
-) -> Element {
-    let mut active_page = use_context::<super::super::state::AppState>().active_page;
-    rsx! {
-        button {
-            class: "desktop-settings-tab",
-            r#type: "button",
-            aria_label: format!("{} {}", tr("Settings"), tr(label)),
-            aria_current: selected.then_some("page"),
-            onclick: move |_| active_page.set(format!("settings:{page}")),
-            UiIcon { icon }
-            span { {tr(label)} }
         }
     }
 }

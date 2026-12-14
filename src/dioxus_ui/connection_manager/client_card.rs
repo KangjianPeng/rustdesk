@@ -19,12 +19,12 @@ pub(super) fn ClientCard(
         "Waiting for your approval"
     };
     rsx! {
-        Card { css_class: "my-3 block [overflow-wrap:anywhere] rounded-lg border border-border p-4",
-            h3 { class: "text-base", "{client.name} ({client.peer_id})" }
-            p { role: "status", "{status}" }
+        Card { css_class: "my-3 gap-2 p-4 [overflow-wrap:anywhere]",
+            h3 { class: "text-base font-semibold tracking-tight", "{client.name} ({client.peer_id})" }
+            p { class: "text-sm text-muted-foreground", role: "status", "{status}" }
             if client.is_file_transfer { p { "File transfer" } }
             if client.is_terminal { p { "Terminal" } }
-            div { class: "flex flex-wrap gap-2 [&>.inline-flex]:min-h-9 [&>.inline-flex]:rounded-[5px] [&>.inline-flex]:border [&>.inline-flex>button]:min-h-9 [&>.inline-flex>button]:px-[14px] [&>.inline-flex>button]:py-2",
+            div { class: "flex flex-wrap gap-2",
                 if !client.disconnected
                     && !client.authorized
                     && crate::ui_interface::get_option(base::config::keys::OPTION_APPROVE_MODE) != "password"
@@ -47,9 +47,9 @@ pub(super) fn ClientCard(
                 }
                 VoiceCallActions { client: client.clone() }
             }
-            if !messages.is_empty() { div { class: "mt-3 max-h-[200px] overflow-y-auto [&_p]:whitespace-pre-wrap", role: "log", for text in messages { p { "{text}" } } } }
+            if !messages.is_empty() { div { class: "max-h-[200px] overflow-y-auto space-y-2 [&_p]:w-fit [&_p]:rounded-lg [&_p]:bg-muted [&_p]:px-3 [&_p]:py-2 [&_p]:whitespace-pre-wrap", role: "log", for text in messages { p { "{text}" } } } }
             if client.authorized && !client.disconnected {
-                form { class: "mt-3 flex gap-2 [&>.inline-flex:first-child]:min-w-0 [&>.inline-flex:first-child]:flex-1 [&_input]:rounded-[5px] [&_input]:border [&_input]:p-2 [&>.inline-flex:last-child]:min-h-9 [&>.inline-flex:last-child]:rounded-[5px] [&>.inline-flex:last-child]:border [&>.inline-flex:last-child>button]:min-h-9 [&>.inline-flex:last-child>button]:px-[14px] [&>.inline-flex:last-child>button]:py-2", onsubmit: move |event| {
+                form { class: "flex gap-2", onsubmit: move |event| {
                     event.prevent_default();
                     let text = draft().trim().to_owned();
                     if !text.is_empty() { ui_cm_interface::send_chat(id, text.clone()); push_message(id, format!("You: {text}")); draft.set(String::new()); }
@@ -68,11 +68,11 @@ pub(super) fn VoiceCallActions(client: ReadSignal<Client>) -> Element {
     let id = client.id;
     rsx! {
         if client.incoming_voice_call && !client.disconnected {
-            Button { onclick: move |_| { spawn(async move { if allow_action(id).await { ui_cm_interface::handle_incoming_voice_call(id, true); } }); }, "Accept voice call" }
-            Button { variant: ButtonVariant::Outline, onclick: move |_| { spawn(async move { if allow_action(id).await { ui_cm_interface::handle_incoming_voice_call(id, false); } }); }, "Reject voice call" }
+            Button { onclick: move |_| { spawn(async move { if allow_action(id).await { ui_cm_interface::handle_incoming_voice_call(id, true); } }); }, {tr("Accept voice call")} }
+            Button { variant: ButtonVariant::Outline, onclick: move |_| { spawn(async move { if allow_action(id).await { ui_cm_interface::handle_incoming_voice_call(id, false); } }); }, {tr("Reject voice call")} }
         }
         if client.in_voice_call && !client.disconnected {
-            Button { onclick: move |_| { spawn(async move { if allow_action(id).await { ui_cm_interface::close_voice_call(id); } }); }, "End voice call" }
+            Button { onclick: move |_| { spawn(async move { if allow_action(id).await { ui_cm_interface::close_voice_call(id); } }); }, {tr("End voice call")} }
         }
     }
 }

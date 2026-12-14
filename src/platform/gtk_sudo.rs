@@ -115,6 +115,7 @@ fn ui(args: Vec<String>) {
     let username_clone = username.clone();
 
     application.connect_activate(glib::clone!(@weak application =>move |_| {
+        install_dialog_style();
         let rx_to_ui = rx_to_ui_clone.clone();
         let tx_from_ui = tx_from_ui_clone.clone();
         let last_password = Arc::new(Mutex::new(String::new()));
@@ -601,6 +602,24 @@ fn kill_child(child: Pid) {
     }
 }
 
+fn install_dialog_style() {
+    let Some(screen) = gtk::gdk::Screen::default() else {
+        return;
+    };
+    let provider = gtk::CssProvider::new();
+    if let Err(error) =
+        provider.load_from_data(include_bytes!("../../assets/styles/gtk-dialog.css"))
+    {
+        log::warn!("Failed to load authentication dialog style: {error}");
+        return;
+    }
+    gtk::StyleContext::add_provider_for_screen(
+        &screen,
+        &provider,
+        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+    );
+}
+
 fn password_prompt(
     username: &str,
     last_password: &str,
@@ -611,6 +630,7 @@ fn password_prompt(
         .title(crate::get_app_name())
         .modal(true)
         .build();
+    dialog.style_context().add_class("rustdesk-dialog");
     // https://docs.gtk.org/gtk4/method.Dialog.set_default_response.html
     dialog.set_default_response(gtk::ResponseType::Ok);
     let content_area = dialog.content_area();
@@ -619,6 +639,7 @@ fn password_prompt(
         .label(translate("Authentication Required".to_string()))
         .margin_top(10)
         .build();
+    label.style_context().add_class("dialog-title");
     content_area.add(&label);
 
     let image = gtk::Image::from_icon_name(Some("avatar-default-symbolic"), gtk::IconSize::Dialog);
@@ -694,11 +715,8 @@ fn password_prompt(
     );
 
     if !err.is_empty() {
-        let err_label = gtk::Label::new(None);
-        err_label.set_markup(&format!(
-            "<span font='10' foreground='orange'>{}</span>",
-            err
-        ));
+        let err_label = gtk::Label::new(Some(err));
+        err_label.style_context().add_class("dialog-error");
         err_label.set_selectable(true);
         content_area.add(&err_label);
     }
@@ -714,6 +732,9 @@ fn password_prompt(
         .label(translate("Authenticate".to_string()))
         .hexpand(true)
         .build();
+    authenticate_button
+        .style_context()
+        .add_class("dialog-primary");
     authenticate_button.connect_clicked(glib::clone!(@weak dialog => move |_| {
         dialog.response(gtk::ResponseType::Ok);
     }));
@@ -729,7 +750,7 @@ fn password_prompt(
     content_area.add(&button_box);
 
     content_area.set_spacing(10);
-    content_area.set_border_width(10);
+    content_area.set_border_width(20);
 
     dialog.set_width_request(400);
     dialog.show_all();
@@ -766,6 +787,7 @@ fn error_dialog_and_exit(err_msg: &str, exit_code: i32) {
         .modal(true)
         .buttons(gtk::ButtonsType::Ok)
         .build();
+    dialog.style_context().add_class("rustdesk-dialog");
     dialog.set_position(gtk::WindowPosition::Center);
     dialog.set_keep_above(true);
     dialog.run();

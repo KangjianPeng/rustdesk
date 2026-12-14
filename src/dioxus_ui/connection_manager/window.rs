@@ -1,6 +1,6 @@
 use super::super::prelude::*;
 use super::{
-    backend::{allow_action, close_manager, push_message, Handler, STATE},
+    backend::{allow_action, close_manager, push_message, Handler, ManagerState, STATE},
     client_card::VoiceCallActions,
 };
 use crate::ui_cm_interface::{self, Client, InvokeUiCM};
@@ -12,7 +12,7 @@ use dioxus::{
 use icons::{Clipboard, Folder, Keyboard, MessageSquare, Mouse, RotateCcw, Video, Volume2};
 use registry::ui::{
     avatar::{Avatar, AvatarFallback, AvatarSize},
-    tabs::{Tabs, TabsContent, TabsList, TabsTrigger, TabsVariant},
+    tabs::{Tabs, TabsContent, TabsList, TabsTrigger},
 };
 
 pub(in crate::dioxus_ui) fn window_size(chat_open: bool) -> LogicalSize<f64> {
@@ -32,10 +32,35 @@ pub(crate) fn Window() -> Element {
         }
     });
     let chat_open = use_signal(|| false);
+    let auto_minimize_client = use_memo(move || state.read().auto_minimize_client);
+    use_resource(move || {
+        let client = auto_minimize_client();
+        async move {
+            if let Some(id) = client {
+                hbb_common::tokio::time::sleep(Duration::from_secs(3)).await;
+                if !*chat_open.peek() && should_auto_minimize(&STATE.borrow(), id) {
+                    window().set_minimized(true);
+                }
+            }
+        }
+    });
     use_future(move || async move {
         let mut rx = STATE.subscribe();
         loop {
-            state.set(rx.borrow_and_update().clone());
+            let snapshot = rx.borrow_and_update().clone();
+            let previous = state.peek();
+            let new_client = snapshot.clients.values().any(|client| {
+                !client.disconnected
+                    && !previous
+                        .clients
+                        .get(&client.id)
+                        .is_some_and(|old| !old.disconnected)
+            });
+            drop(previous);
+            if new_client {
+                restore_for_new_connection();
+            }
+            state.set(snapshot);
             if rx.changed().await.is_err() {
                 break;
             }
@@ -53,13 +78,16 @@ pub(crate) fn Window() -> Element {
     let snapshot = state.read();
     if snapshot.clients.is_empty() {
         return rsx! {
-            div { class: "flex h-screen w-full flex-col bg-background text-foreground",
+            div { class: "desktop-surface flex h-screen w-full flex-col bg-background",
                 {resize_frame}
                 header { class: "app-titlebar",
                     div { class: "flex h-full flex-1 items-center px-3 text-sm", onmousedown: move |_| window().drag(), {tr("Incoming connection")} }
                     WindowButtons {}
                 }
-                p { class: "grid flex-1 place-items-center text-sm text-muted-foreground", role: "status", {tr("Waiting")} }
+                div { class: "flex flex-1 flex-col items-center justify-center gap-4 p-4 text-center text-sm text-muted-foreground", role: "status",
+                    span { class: "grid size-14 place-items-center rounded-2xl bg-info-light text-info-dark", Radar { class: "size-7" } }
+                    {tr("Waiting")}
+                }
             }
         };
     }
@@ -76,9 +104,9 @@ pub(crate) fn Window() -> Element {
         for ids in std::iter::once(ids) {
         Tabs { key: "{ids}", default_value: selected.clone(), class: "h-screen min-h-0 gap-0 overflow-hidden bg-background text-foreground",
             header { class: "app-titlebar",
-                TabsList { variant: TabsVariant::Line, class: "min-w-0 justify-start overflow-x-auto px-2 [scrollbar-width:none]",
+                TabsList { class: "ml-2 min-w-0 justify-start gap-1 overflow-x-auto bg-transparent p-0 [scrollbar-width:none]",
                     for client in snapshot.clients.values() {
-                        TabsTrigger { key: "{client.id}", value: client.id.to_string(), class: "max-w-28 flex-none px-2 group-data-[orientation=Horizontal]/tabs:after:bottom-0",
+                        TabsTrigger { key: "{client.id}", value: client.id.to_string(), class: "max-w-28 flex-none px-2",
                             span { class: "truncate", title: "{client.name} ({client.peer_id})", {peer_name(client)} }
                         }
                     }
@@ -88,7 +116,7 @@ pub(crate) fn Window() -> Element {
             }
             for client in snapshot.clients.values() {
                 TabsContent { key: "{client.id}", value: client.id.to_string(), class: "mt-0! min-h-0 overflow-hidden",
-                    div { class: "flex h-full min-h-0",
+                    div { class: "desktop-surface flex h-full min-h-0 bg-background",
                         Connection { client: client.clone(), chat_open, show_elevation: snapshot.show_elevation }
                         if chat_open() {
                             super::super::remote_block::RemoteBlock { manager_chat: true,
@@ -104,6 +132,41 @@ pub(crate) fn Window() -> Element {
         }
         }
     }
+}
+
+fn restore_for_new_connection() {
+    let window = window();
+    #[cfg(target_os = "linux")]
+    {
+        use dioxus::desktop::tao::platform::unix::WindowExtUnix;
+        use gtk::prelude::*;
+
+        let gtk_window = window.gtk_window();
+        if gtk_window.display().type_().name() == "GdkWaylandDisplay" {
+            // Wayland does not report minimization or support programmatic deiconify.
+            if !window.is_focused() {
+                gtk_window.hide();
+                gtk_window.show();
+            }
+            return;
+        }
+    }
+    if window.is_minimized() {
+        window.set_minimized(false);
+        window.set_focus();
+    }
+}
+
+fn should_auto_minimize(state: &ManagerState, id: i32) -> bool {
+    state.auto_minimize_client == Some(id)
+        && state
+            .clients
+            .get(&id)
+            .is_some_and(|client| client.authorized && !client.disconnected)
+        && !state
+            .clients
+            .values()
+            .any(|client| !client.authorized && !client.disconnected)
 }
 
 #[component]
@@ -142,12 +205,12 @@ fn Connection(
         .next()
         .map(|c| c.to_uppercase().to_string())
         .unwrap_or_else(|| "?".to_owned());
-    let status = if current.disconnected {
-        "Disconnected"
+    let (status, tone) = if current.disconnected {
+        ("Disconnected", "text-muted-foreground")
     } else if current.authorized {
-        "Connected"
+        ("Connected", "text-success")
     } else {
-        "Request access to your device"
+        ("Request access to your device", "text-info-dark")
     };
     let kind = if current.is_terminal {
         Some(tr("Terminal beta"))
@@ -162,33 +225,43 @@ fn Connection(
     };
     let desktop =
         !current.is_file_transfer && !current.is_terminal && current.port_forward.is_empty();
-    let action_class = "min-w-0 flex-1 [&>button]:w-full";
+    let action_class = "h-10 min-w-0 flex-1";
     rsx! {
         section { class: "flex h-full min-w-0 flex-1 flex-col",
             div { class: "min-h-0 flex-1 overflow-y-auto p-3",
-                section { class: "mb-3 flex min-w-0 items-start gap-3 rounded-lg border border-border bg-card p-3 text-card-foreground",
-                    Avatar { size: AvatarSize::Lg, class: "cm-peer-avatar rounded-lg after:hidden",
-                        AvatarFallback { class: "rounded-none bg-accent text-xl font-semibold text-accent-foreground", "{initial}" }
+                section { class: "cm-identity mb-4 flex min-w-0 items-start gap-3 rounded-xl border bg-card p-4 [overflow-wrap:anywhere]",
+                    Avatar { size: AvatarSize::Lg, class: "rounded-xl after:hidden",
+                        AvatarFallback { class: "rounded-none bg-info-light text-xl font-semibold text-info-dark", "{initial}" }
                     }
                     div { class: "min-w-0 flex-1",
                         div { class: "flex min-w-0 items-start gap-1",
-                            h2 { class: "min-w-0 flex-1 text-xl font-semibold [overflow-wrap:anywhere]", "{name}" }
+                            h2 { class: "min-w-0 flex-1 text-lg font-semibold", "{name}" }
                             if current.authorized && !current.disconnected && desktop {
-                                Button { css_class: "-mt-1 -mr-1 shrink-0", size: ButtonSize::IconSm, variant: ButtonVariant::Ghost, title: tr("Chat"), aria_label: tr("Chat"), onclick: move |_| { spawn(async move {
+                                Button { css_class: "-mt-1 -mr-1 shrink-0", size: ButtonSize::IconSm, variant: ButtonVariant::Ghost, title: "Chat", aria_label: "Chat", onclick: move |_| { spawn(async move {
                                     if allow_action(id).await { resize_chat(chat_open, !chat_open()); }
                                 }); }, MessageSquare { class: "size-4" } }
                             }
                         }
-                        p { class: "text-sm text-muted-foreground [overflow-wrap:anywhere]", "({current.peer_id})" }
-                        if let Some(kind) = kind { p { class: "mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]", "{kind}" } }
-                        p { class: "mt-2 text-sm [overflow-wrap:anywhere]", role: "status", {tr(status)} }
+                        if !current.peer_id.is_empty() && name != current.peer_id {
+                            p { class: "text-sm text-muted-foreground tabular-nums", "{current.peer_id}" }
+                        }
+                        if let Some(kind) = kind {
+                            p { class: "mt-2 flex w-fit items-center gap-1 rounded-md bg-info-light px-2 py-1 text-xs font-medium text-info-dark",
+                                if current.is_file_transfer { Folder { class: "size-3.5 shrink-0" } }
+                                "{kind}"
+                            }
+                        }
+                        p { class: "mt-2 flex items-center gap-2 text-sm {tone}", role: "status",
+                            span { class: "size-2 shrink-0 rounded-full bg-current", aria_hidden: "true" }
+                            {tr(status)}
+                        }
                     }
                 }
                 if !current.disconnected && desktop {
                     Permissions { client }
                 }
             }
-            footer { class: "grid shrink-0 gap-2 border-t border-border px-3 py-3",
+            footer { class: "grid shrink-0 gap-2 border-t bg-card p-3",
                 if current.authorized && !current.disconnected {
                     VoiceCallActions { client }
                     if show_elevation && desktop && !current.is_view_camera && ui_cm_interface::can_elevate() {
@@ -223,14 +296,12 @@ fn Connection(
 
 #[component]
 fn Permissions(client: ReadSignal<Client>) -> Element {
-    let client = client.read().clone();
+    let client = client.read();
     let can_modify = ui_cm_interface::can_modify_permission("audio");
     rsx! {
-        section { class: "rounded-lg border border-border bg-card px-3 py-3", aria_label: tr("Permissions"),
-            div { class: "mb-3 flex items-center justify-between gap-3",
-                h2 { class: "text-sm font-semibold", {tr("Permissions")} }
-            }
-            ul { class: "cm-permission-grid grid gap-1",
+        section { aria_label: tr("Permissions"),
+            h2 { class: "mb-2 text-sm font-semibold", {tr("Permissions")} }
+            ul { class: "cm-permission-grid grid gap-2",
                 if client.is_view_camera {
                     Permission { client_id: client.id, name: "audio", label: "Enable audio", enabled: client.audio, can_modify, Volume2 { class: "size-4" } }
                     Permission { client_id: client.id, name: "recording", label: "Enable recording session", enabled: client.recording, can_modify, Video { class: "size-4" } }
@@ -265,8 +336,8 @@ fn Permission(
     let label = tr(label);
     let status = tr(if enabled { "On" } else { "Off" });
     rsx! {
-        li { class: "flex min-w-0 items-center gap-2 rounded-md border border-border bg-muted/30 px-2 py-1",
-            div { class: if enabled { "grid size-8 shrink-0 place-items-center rounded-md bg-accent text-primary" } else { "grid size-8 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground" },
+        li { class: "flex min-w-0 items-center gap-2 rounded-lg border bg-card px-3 py-2",
+            div { class: if enabled { "text-info-dark" } else { "text-muted-foreground" },
                 {children}
             }
             div { class: "min-w-0 flex-1",
@@ -321,17 +392,18 @@ fn Chat(client: ReadSignal<Client>, open: Signal<bool>, messages: Vec<String>) -
     let current = client.read();
     let id = current.id;
     rsx! {
-        aside { class: "flex min-w-0 flex-1 flex-col border-l border-border",
-            header { class: "flex h-10 shrink-0 items-center justify-between border-b border-border px-3",
-                h2 { class: "font-semibold", {tr("Chat")} }
-                Button { size: ButtonSize::IconSm, variant: ButtonVariant::Ghost, title: tr("Close chat"), aria_label: tr("Close chat"), onclick: move |_| resize_chat(open, false), X { class: "size-4" } }
+        aside { class: "desktop-chat flex-1 border-l",
+            header {
+                MessageSquare { class: "size-4 text-primary" }
+                h2 { {tr("Chat")} }
+                Button { size: ButtonSize::IconSm, variant: ButtonVariant::Ghost, title: "Close chat", aria_label: "Close chat", onclick: move |_| resize_chat(open, false), X { class: "size-4" } }
             }
-            div { class: "min-h-0 flex-1 space-y-2 overflow-y-auto p-3", role: "log",
-                if messages.is_empty() { p { class: "text-muted-foreground", {tr("No messages")} } }
-                for text in messages { p { class: "whitespace-pre-wrap [overflow-wrap:anywhere]", "{text}" } }
+            div { role: "log",
+                if messages.is_empty() { p { class: "m-auto text-xs text-muted-foreground", {tr("No messages")} } }
+                for text in messages { p { class: "chat-message self-start bg-card", "{text}" } }
             }
             if current.authorized && !current.disconnected {
-                form { class: "flex shrink-0 gap-2 border-t border-border p-3 [&>.inline-flex:first-child]:min-w-0 [&>.inline-flex:first-child]:flex-1", onsubmit: move |event| {
+                form { onsubmit: move |event| {
                     event.prevent_default();
                     let Some(FormValue::Text(draft_text)) = event.get_first("message") else { return; };
                     let text = draft_text.trim().to_owned();
@@ -349,7 +421,7 @@ fn Chat(client: ReadSignal<Client>, open: Signal<bool>, messages: Vec<String>) -
                         });
                     }
                 },
-                    Input { key: "{reset()}", name: "message", placeholder: tr("Write a message"), oninput: move |event: FormEvent| draft.set(event.value()) }
+                    Input { key: "{reset()}", name: "message", placeholder: "Write a message", oninput: move |event: FormEvent| draft.set(event.value()) }
                     Button { button_type: "submit", disabled: draft().trim().is_empty(), {tr("Send")} }
                 }
             }

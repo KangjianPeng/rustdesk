@@ -23,10 +23,10 @@ pub(crate) fn Panel() -> Element {
     }
     rsx! {
         details { class: "max-h-[calc(100vh-64px)] overflow-y-auto bg-background p-5 text-foreground [&_h2]:mb-4 [&_h2]:text-xl [&_h3]:m-0 [&_h3]:text-base", open: true,
-            summary { class: "mb-4 cursor-pointer text-xl", "Incoming connections" }
+            summary { class: "mb-3 cursor-pointer text-base font-semibold tracking-tight", "Incoming connections" }
             if snapshot.needs_deploy {
                 p { "This device requires deployment before it can accept connections." }
-                form { class: "mt-3 flex gap-2 [&>.inline-flex:first-child]:min-w-0 [&>.inline-flex:first-child]:flex-1 [&_input]:rounded-[5px] [&_input]:border [&_input]:p-2 [&>.inline-flex:last-child]:min-h-9 [&>.inline-flex:last-child]:rounded-[5px] [&>.inline-flex:last-child]:border [&>.inline-flex:last-child>button]:min-h-9 [&>.inline-flex:last-child>button]:px-[14px] [&>.inline-flex:last-child>button]:py-2", onsubmit: move |event| {
+                form { class: "mt-3 flex gap-2", onsubmit: move |event| {
                     event.prevent_default();
                     if deploying() || deploy_token().trim().is_empty() { return; }
                     let token = deploy_token().trim().to_owned();

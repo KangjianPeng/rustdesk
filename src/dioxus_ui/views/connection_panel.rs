@@ -38,33 +38,28 @@ pub(super) fn ConnectionPanel(mut suggestions_open: Signal<bool>) -> Element {
             );
         }
     });
-    let peer_query = peer_id().trim().to_ascii_lowercase();
-    let peer_id_filter = normalize_remote_id(&peer_query).to_ascii_lowercase();
-    let matching_peers: Vec<PeerCardData> = (state.peer_cards)()
-        .into_iter()
-        .filter(|peer| {
-            !peer_id_filter.is_empty()
-                && [
-                    peer.id.as_str(),
-                    peer.alias.as_str(),
-                    peer.username.as_str(),
-                    peer.hostname.as_str(),
-                ]
-                .iter()
-                .any(|value| {
-                    let value = value.to_ascii_lowercase();
-                    value.contains(&peer_query)
-                        || normalize_remote_id(&value).contains(&peer_id_filter)
-                })
-        })
-        .take(6)
-        .collect();
+    let mode = connection_mode.read();
+    let peers = state.peer_cards.read();
+    let matching_peers = if suggestions_open() && !peer_id.read().trim().is_empty() {
+        let matches = super::peer_browser::peer_matcher(&peer_id.read());
+        peers.iter().filter(|peer| matches(peer)).take(6).collect()
+    } else {
+        Vec::new()
+    };
 
     rsx! {
         section { class: "home-connect relative z-20 w-full min-w-0", aria_labelledby: "home-connect-title",
             div { class: "home-connect-header",
-                span { class: "home-connect-icon", aria_hidden: "true", Monitor {} }
-                h2 { id: "home-connect-title", {tr("Control Remote Desktop")} }
+                span { class: "home-connect-icon", aria_hidden: "true",
+                    match mode.as_str() {
+                        "Transfer file" => rsx! { icons::FolderSync {} },
+                        "View camera" => rsx! { icons::Camera {} },
+                        "Terminal (beta)" => rsx! { icons::SquareTerminal {} },
+                        tcp_tunnel::MODE => rsx! { icons::ArrowLeftRight {} },
+                        _ => rsx! { Monitor {} },
+                    }
+                }
+                h2 { id: "home-connect-title", {tr(if *mode == "Connect" { "Control Remote Desktop" } else { &mode })} }
             }
             div { class: "home-connect-fields",
                 div { class: "relative z-30 min-w-0",
@@ -74,11 +69,13 @@ pub(super) fn ConnectionPanel(mut suggestions_open: Signal<bool>) -> Element {
                             suggestions_open.set(true);
                         },
                         onkeydown: move |event: KeyboardEvent| {
-                            let key = event.data.key().to_string();
-                            if key == "Escape" || key == "Tab" { suggestions_open.set(false); }
-                            if key == "Enter" {
-                                event.prevent_default();
-                                connect.call(());
+                            match event.key() {
+                                Key::Escape | Key::Tab => suggestions_open.set(false),
+                                Key::Enter => {
+                                    event.prevent_default();
+                                    connect.call(());
+                                }
+                                _ => {}
                             }
                         },
                         label { class: "sr-only", r#for: "home-remote-id", {tr("Enter the remote ID")} }
@@ -92,14 +89,13 @@ pub(super) fn ConnectionPanel(mut suggestions_open: Signal<bool>) -> Element {
                                 suggestions_open.set(true);
                             },
                         }
-                        if suggestions_open() && !matching_peers.is_empty() {
+                        if !matching_peers.is_empty() {
                             div { class: "absolute inset-x-0 top-full z-20 mt-1 max-h-56 overflow-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md", role: "listbox",
                                 for peer in matching_peers {
                                     {
-                                        let suggested_id = peer.id.clone();
-                                        let selected_id = suggested_id.clone();
-                                        let display_name = peer_display_name(&peer);
-                                        let subtitle = peer_subtitle(&peer);
+                                        let selected_id = peer.id.clone();
+                                        let display_name = peer_display_name(peer);
+                                        let subtitle = peer_subtitle(peer);
                                         let online = peer.online;
                                         rsx! {
                                             Button {
@@ -117,8 +113,8 @@ pub(super) fn ConnectionPanel(mut suggestions_open: Signal<bool>) -> Element {
                                                     if !subtitle.is_empty() {
                                                         span { class: "block truncate text-[11px] text-muted-foreground", title: "{subtitle}", "{subtitle}" }
                                                     }
-                                                    if display_name != suggested_id {
-                                                        span { class: "block truncate font-mono text-[11px] text-muted-foreground", title: "{suggested_id}", "{suggested_id}" }
+                                                    if display_name != peer.id {
+                                                        span { class: "block truncate font-mono text-[11px] text-muted-foreground", title: "{peer.id}", "{peer.id}" }
                                                     }
                                                 }
                                             }
@@ -176,37 +172,33 @@ pub(super) fn ConnectionPanel(mut suggestions_open: Signal<bool>) -> Element {
                             Button {
                                 css_class: "shrink-0",
                                 disabled: peer_id().trim().is_empty(),
-                                aria_label: "Connect",
                                 onclick: move |_| connect.call(()),
-                                {tr("Connect")}
+                                {tr(&mode)}
+                                ArrowRight { class: "size-4" }
                             }
                         }
                         div { class: "home-connection-type contents",
                             Button {
                                 css_class: "ml-2",
                                 title: "Connection type",
-                                variant: ButtonVariant::Ghost,
+                                aria_label: "Connection type",
+                                variant: ButtonVariant::Outline,
                                 size: ButtonSize::IconSm,
                                 onclick: move |_| connection_menu_open.set(!connection_menu_open()),
                                 icons::EllipsisVertical { class: "block h-[14px] w-[14px] [&_svg]:block [&_svg]:size-full" }
                             }
                         }
                         if connection_menu_open() {
-                            div { class: "absolute top-full right-0 z-20 mt-1 w-40 rounded-md border bg-popover p-1 text-popover-foreground shadow-md",
-                                for mode in ["Connect", "Transfer file", "View camera", "Terminal (beta)", tcp_tunnel::MODE] {
-                                    Button {
-                                        css_class: if connection_mode() == mode {
-                                            "w-full justify-start bg-accent"
-                                        } else {
-                                            "w-full justify-start"
-                                        },
-                                        variant: ButtonVariant::Ghost,
-                                        size: ButtonSize::Sm,
+                            div { class: "connection-modes absolute top-full right-0 z-20 mt-1 w-48 rounded-xl border bg-popover p-1 text-sm shadow-md",
+                                role: "group", aria_label: tr("Connection type"),
+                                for option in ["Connect", "Transfer file", "View camera", "Terminal (beta)", tcp_tunnel::MODE] {
+                                    button { r#type: "button", aria_pressed: *mode == option,
                                         onclick: move |_| {
-                                            connection_mode.set(mode.to_owned());
+                                            connection_mode.set(option.to_owned());
                                             connection_menu_open.set(false);
                                         },
-                                        {tr(mode)}
+                                        {tr(option)}
+                                        if *mode == option { icons::Check { class: "size-4 shrink-0" } }
                                     }
                                 }
                             }
@@ -288,7 +280,7 @@ pub(super) fn ConnectionErrorDialog(
     rsx! {
         dialog {
             id: "home-connection-error",
-            class: "fixed top-1/2 left-1/2 m-0 w-[420px] max-w-[calc(100vw-32px)] max-h-[calc(100vh-32px)] [transform:translate(-50%,-50%)] overflow-auto rounded-lg border bg-card text-sm text-card-foreground shadow-xl backdrop:bg-black/50",
+            class: "app-dialog desktop-dialog",
             role: "alertdialog",
             aria_modal: "true",
             aria_labelledby: "home-connection-error-title",
@@ -300,8 +292,11 @@ pub(super) fn ConnectionErrorDialog(
                 }
             },
             oncancel: move |_| dismiss(),
-            div { class: "flex flex-col gap-3 p-4",
-                h2 { id: "home-connection-error-title", class: "text-base font-semibold", {tr(CONNECTION_ERROR)} }
+            div { class: "flex flex-col gap-4 p-5",
+                h2 { id: "home-connection-error-title", class: "dialog-heading",
+                    span { class: "dialog-icon text-destructive", icons::CircleAlert {} }
+                    {tr(CONNECTION_ERROR)}
+                }
                 p { id: "home-connection-error-detail", class: "text-muted-foreground [overflow-wrap:anywhere]", "{message}" }
                 div { class: "flex flex-wrap justify-end gap-2",
                     Button {

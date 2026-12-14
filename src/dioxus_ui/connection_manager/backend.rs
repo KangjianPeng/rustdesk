@@ -16,6 +16,8 @@ pub(in crate::dioxus_ui) struct ManagerState {
     pub(super) notice: String,
     pub(super) show_elevation: bool,
     pub(super) theme: Option<String>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub(super) auto_minimize_client: Option<i32>,
     #[cfg(target_os = "android")]
     pub(super) needs_deploy: bool,
 }
@@ -116,6 +118,16 @@ impl InvokeUiCM for Handler {
             state
                 .clients
                 .retain(|_, old| !(old.disconnected && old.peer_id == client.peer_id));
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            if client.authorized
+                && !client.disconnected
+                && !state
+                    .clients
+                    .get(&client.id)
+                    .is_some_and(|old| old.authorized && !old.disconnected)
+            {
+                state.auto_minimize_client = Some(client.id);
+            }
             state.clients.insert(client.id, client.clone());
         });
     }

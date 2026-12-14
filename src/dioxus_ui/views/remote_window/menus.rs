@@ -2,7 +2,7 @@ use super::super::super::prelude::*;
 use super::toolbar::ToolbarState;
 use icons::{Check, ChevronRight};
 
-const ITEM: &str = "flex min-h-8 w-full items-center gap-2 rounded-[3px] px-3 py-1.5 text-left text-xs hover:bg-accent focus-visible:bg-accent disabled:opacity-40 [&_svg]:block [&_svg]:size-4";
+const ITEM: &str = "flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm enabled:hover:bg-accent focus-visible:bg-accent focus-visible:-outline-offset-2 disabled:opacity-40 [&_svg]:block [&_svg]:size-4";
 
 #[component]
 pub(super) fn MenuItem(
@@ -31,14 +31,14 @@ pub(super) fn MenuItem(
 
 #[component]
 pub(super) fn Divider() -> Element {
-    rsx! { div { class: "my-1.5 border-t border-border", role: "separator" } }
+    rsx! { div { class: "my-1 border-t border-border", role: "separator" } }
 }
 
 #[component]
 fn Submenu(name: &'static str, label: &'static str) -> Element {
     let mut toolbar = use_context::<ToolbarState>();
     rsx! {
-        button { class: ITEM, r#type: "button", role: "menuitem", aria_haspopup: "menu", aria_expanded: (toolbar.submenu)() == Some(name),
+        button { id: "remote-submenu-{name}", class: ITEM, r#type: "button", role: "menuitem", aria_haspopup: "menu", aria_expanded: (toolbar.submenu)() == Some(name),
             onclick: move |_| {
                 let next = if (toolbar.submenu)() == Some(name) { None } else { Some(name) };
                 toolbar.submenu.set(next);
@@ -186,24 +186,10 @@ pub(super) fn DisplayMenu(
 
 #[component]
 fn ScaleControls(value: u16, maximum: u16, onchange: EventHandler<u16>) -> Element {
-    let out_class = if value <= 5 {
-        "text-muted-foreground"
-    } else {
-        "text-foreground hover:bg-accent"
-    };
-    let in_class = if value >= maximum {
-        "text-muted-foreground"
-    } else {
-        "text-foreground hover:bg-accent"
-    };
-    let reset_class = if maximum < 100 || value == 100 {
-        "text-muted-foreground"
-    } else {
-        "text-foreground hover:bg-accent"
-    };
+    const BUTTON: &str = "h-7 rounded border border-input bg-background enabled:hover:bg-accent disabled:text-muted-foreground";
     rsx! {
         div { class: "mx-3 my-2 grid grid-cols-[28px_minmax(0,1fr)_auto_28px_auto] items-center gap-1.5 text-xs", role: "group", aria_label: tr("Scale (%)"),
-            button { class: "box-border flex size-7 items-center justify-center rounded border border-input bg-background p-0 {out_class}", r#type: "button", title: tr("Zoom out"), aria_label: tr("Zoom out"), disabled: value <= 5,
+            button { class: "{BUTTON} grid w-7 place-items-center", r#type: "button", title: tr("Zoom out"), aria_label: tr("Zoom out"), disabled: value <= 5,
                 onclick: move |_| onchange.call(value.saturating_sub(5).clamp(5, maximum)),
                 Minus { class: "size-3.5" }
             }
@@ -213,11 +199,11 @@ fn ScaleControls(value: u16, maximum: u16, onchange: EventHandler<u16>) -> Eleme
                 }
             }
             span { "%" }
-            button { class: "box-border flex size-7 items-center justify-center rounded border border-input bg-background p-0 {in_class}", r#type: "button", title: tr("Zoom in"), aria_label: tr("Zoom in"), disabled: value >= maximum,
+            button { class: "{BUTTON} grid w-7 place-items-center", r#type: "button", title: tr("Zoom in"), aria_label: tr("Zoom in"), disabled: value >= maximum,
                 onclick: move |_| onchange.call(value.saturating_add(5).clamp(5, maximum)),
                 icons::Plus { class: "size-3.5" }
             }
-            button { class: "box-border h-7 rounded border border-input bg-background px-2 {reset_class}", r#type: "button", title: tr("Reset zoom"), aria_label: tr("Reset zoom"), disabled: maximum < 100 || value == 100,
+            button { class: "{BUTTON} px-2", r#type: "button", title: tr("Reset zoom"), aria_label: tr("Reset zoom"), disabled: maximum < 100 || value == 100,
                 onclick: move |_| onchange.call(100.min(maximum)), "100%"
             }
         }
@@ -344,7 +330,7 @@ pub(super) fn CustomQuality(mut open: Signal<bool>) -> Element {
     rsx! {
         dialog {
             id: "remote-quality-dialog",
-            class: "fixed top-1/2 left-1/2 m-0 max-h-[calc(100vh-32px)] w-[420px] max-w-[calc(100vw-32px)] [transform:translate(-50%,-50%)] overflow-auto rounded-xl border bg-card text-sm text-card-foreground shadow-xl backdrop:bg-black/50",
+            class: "app-dialog desktop-dialog",
             aria_labelledby: "remote-quality-title",
             onmounted: move |_| async move {
                 let eval = document::eval("const dialog = document.getElementById('remote-quality-dialog'); return await new Promise(resolve => { dialog.addEventListener('close', () => resolve(true), { once: true }); dialog.showModal(); });");
@@ -357,7 +343,10 @@ pub(super) fn CustomQuality(mut open: Signal<bool>) -> Element {
             form { class: "flex flex-col gap-5 p-6",
                 onclick: move |event| event.stop_propagation(),
                 onsubmit: move |event| { event.prevent_default(); save(); },
-                h2 { id: "remote-quality-title", class: "text-lg leading-6 font-semibold", {tr("Custom Image Quality")} }
+                h2 { id: "remote-quality-title", class: "dialog-heading",
+                    span { class: "dialog-icon text-primary", icons::SlidersHorizontal {} }
+                    {tr("Custom Image Quality")}
+                }
                 div { class: "grid grid-cols-[minmax(0,1fr)_104px] items-center gap-x-4 gap-y-3",
                     label { r#for: "custom-quality-bitrate", {tr("Bitrate (%)")} }
                     Input { id: "custom-quality-bitrate", r#type: InputType::Number, required: true, value: quality(),

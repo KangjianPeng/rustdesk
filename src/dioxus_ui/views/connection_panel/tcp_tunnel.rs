@@ -26,7 +26,7 @@ pub(super) fn TcpTunnelDialog(
     rsx! {
         dialog {
             id: "home-tcp-tunnel",
-            class: "fixed top-1/2 left-1/2 m-0 w-[420px] max-w-[calc(100vw-32px)] max-h-[calc(100vh-32px)] [transform:translate(-50%,-50%)] overflow-auto rounded-lg border bg-card text-sm text-card-foreground shadow-xl backdrop:bg-black/50",
+            class: "app-dialog desktop-dialog",
             aria_labelledby: "home-tcp-tunnel-title",
             onmounted: move |_| async move {
                 let eval = document::eval("document.getElementById('home-tcp-tunnel')?.showModal(); return true;");
@@ -37,7 +37,7 @@ pub(super) fn TcpTunnelDialog(
             },
             oncancel: move |_| open.set(false),
             form {
-                class: "flex flex-col gap-3 p-4",
+                class: "flex flex-col gap-4 p-5",
                 oninput: move |_| error.set(false),
                 onsubmit: move |event| {
                     event.prevent_default();
@@ -52,23 +52,26 @@ pub(super) fn TcpTunnelDialog(
                     open.set(false);
                     onconnect.call(args);
                 },
-                h2 { id: "home-tcp-tunnel-title", class: "text-base font-semibold", {tr(MODE)} }
+                h2 { id: "home-tcp-tunnel-title", class: "dialog-heading",
+                    span { class: "dialog-icon text-primary", icons::ArrowLeftRight {} }
+                    {tr(MODE)}
+                }
                 label { class: "grid gap-1",
                     {tr("Local Port")}
                     input { name: "local-port", r#type: "number", min: "1", max: "65535", required: true,
-                        class: "h-9 min-w-0 rounded border border-input bg-background px-2",
+                        class: "h-9 min-w-0 rounded-md border border-input bg-background px-3 shadow-xs",
                     }
                 }
                 label { class: "grid gap-1",
                     {tr("Remote Host")}
                     input { name: "remote-host", placeholder: "localhost",
-                        class: "h-9 min-w-0 rounded border border-input bg-background px-2",
+                        class: "h-9 min-w-0 rounded-md border border-input bg-background px-3 shadow-xs",
                     }
                 }
                 label { class: "grid gap-1",
                     {tr("Remote Port")}
                     input { name: "remote-port", r#type: "number", min: "1", max: "65535", required: true,
-                        class: "h-9 min-w-0 rounded border border-input bg-background px-2",
+                        class: "h-9 min-w-0 rounded-md border border-input bg-background px-3 shadow-xs",
                     }
                 }
                 if error() { p { role: "alert", class: "text-destructive", {tr("Invalid port")} } }

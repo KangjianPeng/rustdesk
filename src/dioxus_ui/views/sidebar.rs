@@ -59,27 +59,35 @@ fn LocalDeviceCards() -> Element {
                 span { "ID" }
                 Button {
                     title: "Settings",
+                    aria_label: "Settings",
                     variant: ButtonVariant::Ghost,
                     size: ButtonSize::IconSm,
                     onclick: move |_| active_page.set("settings:general".to_owned()),
-                    Ellipsis { class: "block h-4 w-4 shrink-0 [&_svg]:block [&_svg]:size-full" }
+                    Ellipsis { class: "size-4" }
                 }
             }
-            div { class: "flex min-w-0 items-center gap-1",
+            div { class: "flex items-center gap-1",
                 span {
                     ondoubleclick: move |_| copy_text_to_clipboard((state.local_device_id)()),
-                    class: "min-w-0 flex-1 truncate text-lg font-medium",
-                    if (state.local_device_id)().is_empty() { {tr("Loading...")} } else { "{state.local_device_id}" }
+                    class: "min-w-0 flex-1 text-lg font-semibold tabular-nums [overflow-wrap:anywhere]",
+                    if state.local_device_id.read().is_empty() { {tr("Loading...")} } else { "{state.local_device_id}" }
+                }
+                Button {
+                    title: "Copy ID",
+                    aria_label: "Copy ID",
+                    variant: ButtonVariant::Ghost,
+                    size: ButtonSize::IconSm,
+                    disabled: state.local_device_id.read().is_empty(),
+                    onclick: move |_| copy_text_to_clipboard((state.local_device_id)()),
+                    Copy { class: "size-4" }
                 }
             }
-        }
-        Card { css_class: "shrink-0",
-            span { class: "text-sm text-muted-foreground", {tr("One-time Password")} }
+            span { class: "mt-2 border-t pt-3 text-sm text-muted-foreground", {tr("One-time Password")} }
             div { class: "flex items-center gap-1",
                 code {
                     ondoubleclick: move |_| copy_text_to_clipboard((state.temporary_password)()),
-                    class: "min-w-0 flex-1 truncate text-sm",
-                    if (state.temporary_password)().is_empty() { "••••••" } else { "{state.temporary_password}" }
+                    class: "min-w-0 flex-1 text-base font-semibold [overflow-wrap:anywhere]",
+                    if state.temporary_password.read().is_empty() { "••••••" } else { "{state.temporary_password}" }
                 }
                 Button {
                     title: "Refresh password",
@@ -89,9 +97,12 @@ fn LocalDeviceCards() -> Element {
                     onclick: move |_| {
                         let mut temporary_password = state.temporary_password;
                         spawn(async move {
-                            let _ = hbb_common::tokio::task::spawn_blocking(
+                            if let Err(error) = hbb_common::tokio::task::spawn_blocking(
                                 crate::ui_interface::update_temporary_password,
-                            ).await;
+                            ).await {
+                                log::error!("Failed to refresh temporary password: {error}");
+                                return;
+                            }
                             temporary_password.set(super::super::runtime::load_temporary_password().await);
                         });
                     },
