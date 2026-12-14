@@ -1,0 +1,48 @@
+window.rustdesk-dialog {
+  background-color: @theme_base_color;
+  color: @theme_text_color;
+}
+
+.rustdesk-dialog .dialog-title {
+  font-size: 1.15em;
+  font-weight: 600;
+}
+
+.rustdesk-dialog .dialog-error {
+  color: @error_color;
+}
+
+.rustdesk-dialog entry,
+.rustdesk-dialog button:not(.flat) {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid alpha(@theme_text_color, 0.22);
+  border-radius: 8px;
+  background: @theme_base_color;
+  color: @theme_text_color;
+  box-shadow: none;
+  text-shadow: none;
+}
+
+.rustdesk-dialog button:not(.flat):hover {
+  background-color: mix(@theme_base_color, @theme_text_color, 0.08);
+}
+
+.rustdesk-dialog button.dialog-primary {
+  background-color: @theme_text_color;
+  color: @theme_base_color;
+}
+
+.rustdesk-dialog button.dialog-primary:hover {
+  background-color: mix(@theme_text_color, @theme_base_color, 0.14);
+}
+
+.rustdesk-dialog entry:focus,
+.rustdesk-dialog button:not(.flat):focus {
+  outline: 2px solid alpha(@theme_text_color, 0.55);
+  outline-offset: -3px;
+}
+
+.rustdesk-dialog button.dialog-primary:focus {
+  outline-color: alpha(@theme_base_color, 0.75);
+}

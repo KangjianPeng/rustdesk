@@ -39,15 +39,16 @@ pub(super) fn launch(app: fn() -> Element, args: Vec<String>, title: String) {
     let dom = VirtualDom::new(app);
     dom.provide_root_context(args);
     // Desktop installers can be built with Cargo alone, which does not bundle Dioxus assets.
-    let tailwind_css = include_str!("../../assets/tailwind.css");
-    let desktop_css = include_str!("../../assets/desktop.css");
+    let tailwind_css = include_str!("../../assets/styles/tailwind.css");
+    let desktop_css = include_str!("../../assets/styles/desktop.css");
     let head = if manager {
-        include_str!("../../assets/connection-manager.css")
+        include_str!("../../assets/styles/connection-manager.css")
     } else {
         ""
     };
+    let theme_bootstrap = super::runtime::theme_bootstrap();
     let head = format!(
-        r#"<meta name="color-scheme" content="light dark"><style>{tailwind_css}</style><style>{desktop_css}{head}</style>"#,
+        r#"<meta name="color-scheme" content="light dark"><script>{theme_bootstrap}</script><style>{tailwind_css}</style><style>{desktop_css}{head}</style>"#,
     );
     let config = Config::new()
         .with_window(window)

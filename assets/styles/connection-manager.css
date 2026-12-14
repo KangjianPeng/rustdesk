@@ -1,0 +1,29 @@
+.cm-identity {
+  box-shadow: var(--panel-shadow);
+}
+
+.cm-identity [data-slot="avatar"] {
+  width: 48px;
+  height: 48px;
+}
+
+.cm-permission-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 168px), 1fr));
+}
+
+.app-titlebar [data-name="TabsTrigger"] {
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--muted-foreground);
+  outline-offset: -2px;
+}
+
+.app-titlebar [data-name="TabsTrigger"]:hover {
+  background: var(--tab-hover);
+  color: var(--foreground);
+}
+
+.app-titlebar [data-name="TabsTrigger"][data-state="Active"] {
+  background: var(--selection);
+  color: var(--foreground);
+}

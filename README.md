@@ -85,7 +85,7 @@ Follow the matching job in [Build installers](.github/workflows/build-installers
 
 ### UI Development
 
-`assets/tailwind.css` is checked in. After changing UI classes, rebuild it with `npm ci` and `npm run build:css`. The Tailwind script includes classes from the pinned rust-ui checkout. Use `npm run watch:css` alongside the Dioxus CLI during development:
+`assets/styles/tailwind.css` is checked in. After changing UI classes, rebuild it with `npm ci` and `npm run build:css`. The Tailwind script includes classes from the pinned rust-ui checkout. Use `npm run watch:css` alongside the Dioxus CLI during development:
 
 ```sh
 cargo install dioxus-cli --version 0.7.10 --locked

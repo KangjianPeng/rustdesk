@@ -89,6 +89,8 @@ pub(super) fn open_remote_window(
 #[component]
 fn Root() -> Element {
     super::i18n::use_language();
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    use_hook(|| document::eval(&theme_bootstrap()));
     let args = use_context::<Vec<String>>();
     let title = if is_remote_window(&args) {
         format!("{} - RustDesk", args[1])
@@ -105,10 +107,40 @@ fn Root() -> Element {
     rsx! {
         document::Title { "{title}" }
         if cfg!(any(target_os = "android", target_os = "ios")) {
-            document::Stylesheet { href: asset!("/assets/tailwind.css") }
+            document::Stylesheet { href: asset!("/assets/styles/tailwind.css") }
         }
         super::views::Home {}
     }
+}
+
+pub(super) fn theme_bootstrap() -> String {
+    let preference = match crate::ui_interface::get_local_option(OPTION_THEME.to_owned()).as_str() {
+        "light" => "light",
+        "dark" => "dark",
+        _ => "system",
+    };
+    format!(
+        "window.rustDeskThemePreference = '{preference}'; {}",
+        include_str!("../../assets/styles/theme.js")
+    )
+}
+
+pub(crate) fn apply_theme_preference(preference: &str) {
+    let preference = match preference {
+        "light" => "light",
+        "dark" => "dark",
+        _ => "system",
+    };
+    document::eval(&format!("window.rustDeskSetThemePreference?.('{preference}');"));
+}
+
+pub(crate) fn apply_theme_update(theme: &str) {
+    let theme = match theme {
+        "light" => "light",
+        "dark" => "dark",
+        _ => "system",
+    };
+    document::eval(&format!("window.rustDeskApplyTheme?.('{theme}');"));
 }
 
 pub(crate) async fn load_local_id() -> String {
