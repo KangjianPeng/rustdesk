@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 const HANDSHAKE_TIMEOUT_MS: u64 = 3000;
 const DRM_CONNECT_TIMEOUT_MS: u64 = 1000;
-/// The service may hold the list back while it wakes sleeping displays: ~3.6s (DRM_WAKE_*).
+/// The service may hold the list back while it wakes sleeping displays.
 const DISPLAY_LIST_TIMEOUT_MS: u64 = HANDSHAKE_TIMEOUT_MS + 4000;
 /// Covers the connect timeout plus `recv_msg_timeout2` applying DISPLAY_LIST_TIMEOUT_MS TWICE
 /// (first byte, then body). The render-node open and the DrmStart send can still overrun it.
@@ -1803,7 +1803,7 @@ static DRM_PROBE_FAILURES: std::sync::atomic::AtomicU32 = std::sync::atomic::Ato
 const DRM_PROBE_MAX_FAILURES: u32 = 5;
 static DRM_REFRESH_FAILURES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 const DRM_REFRESH_MAX_FAILURES: u32 = 3;
-// Single-flight, so is_available() never calls query_displays() (~4s of IPC) holding DRM_STATE.
+// Single-flight, so is_available() never calls query_displays() (seconds of IPC) holding DRM_STATE.
 static DRM_PROBE_IN_FLIGHT: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
@@ -2174,11 +2174,11 @@ pub(super) async fn settle_unknown_availability() {
     }
 }
 
-/// The service holds its answer until the topology settles. Replaces only an `Available` verdict.
+/// Recheck a settled verdict on login, including a prior probe while the display was asleep.
 pub(super) async fn refresh_displays_for_login() {
     let sampled_gen = {
         let st = DRM_STATE.lock().unwrap();
-        if !matches!(&*st, ProbeState::Available(..)) {
+        if matches!(&*st, ProbeState::Unknown) {
             return;
         }
         DRM_STATE_GEN.load(Ordering::Acquire)
@@ -2194,20 +2194,16 @@ pub(super) async fn refresh_displays_for_login() {
                     );
                     return;
                 }
-                match &*st {
-                    ProbeState::Available(_, old) => {
-                        let changed = *old != list;
-                        log::debug!(
-                            "drm: login display refresh -> {} display(s) in {:?}{}",
-                            list.len(),
-                            t.elapsed(),
-                            if changed { " (list changed)" } else { "" }
-                        );
-                        publish_probe_state(&mut st, ProbeState::Available(Instant::now(), list));
-                        changed
-                    }
-                    _ => return,
-                }
+                let changed = !matches!(&*st, ProbeState::Available(_, old) if *old == list);
+                log::debug!(
+                    "drm: login display refresh -> {} display(s) in {:?}{}",
+                    list.len(),
+                    t.elapsed(),
+                    if changed { " (list changed)" } else { "" }
+                );
+                DRM_PROBE_FAILURES.store(0, Ordering::Relaxed);
+                publish_probe_state(&mut st, ProbeState::Available(Instant::now(), list));
+                changed
             };
             if changed {
                 scrap::wayland::display::clear_wayland_displays_cache();
