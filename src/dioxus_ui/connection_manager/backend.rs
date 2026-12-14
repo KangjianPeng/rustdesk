@@ -15,6 +15,7 @@ pub(in crate::dioxus_ui) struct ManagerState {
     pub(in crate::dioxus_ui) messages: VecDeque<(i32, String)>,
     pub(super) notice: String,
     pub(super) show_elevation: bool,
+    pub(super) theme: Option<String>,
     #[cfg(target_os = "android")]
     pub(super) needs_deploy: bool,
 }
@@ -132,7 +133,17 @@ impl InvokeUiCM for Handler {
         push_message(id, text);
     }
     fn change_theme(&self, dark: String) {
-        STATE.send_modify(|state| state.notice = format!("Theme preference: {dark}"));
+        let theme = match dark.strip_prefix("preference:") {
+            Some("light") => "preference:light",
+            Some("dark") => "preference:dark",
+            Some(_) => "preference:system",
+            None => match dark.as_str() {
+                "dark" | "true" => "dark",
+                "light" | "false" => "light",
+                _ => "system",
+            },
+        };
+        STATE.send_modify(|state| state.theme = Some(theme.to_owned()));
     }
     fn change_language(&self) {
         STATE.send_modify(|state| state.notice = "Language preference updated".to_owned());

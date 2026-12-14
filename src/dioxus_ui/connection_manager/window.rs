@@ -22,6 +22,15 @@ pub(in crate::dioxus_ui) fn window_size(chat_open: bool) -> LogicalSize<f64> {
 #[component]
 pub(crate) fn Window() -> Element {
     let mut state = use_signal(|| STATE.borrow().clone());
+    use_effect(move || {
+        if let Some(theme) = state.read().theme.as_deref() {
+            if let Some(preference) = theme.strip_prefix("preference:") {
+                super::super::runtime::sync_theme_preference(preference);
+            } else {
+                super::super::runtime::apply_theme_update(theme);
+            }
+        }
+    });
     let chat_open = use_signal(|| false);
     use_future(move || async move {
         let mut rx = STATE.subscribe();

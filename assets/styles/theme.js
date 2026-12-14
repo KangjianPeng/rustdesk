@@ -19,6 +19,13 @@
       : value;
   };
 
+  window.rustDeskSyncThemePreference = (value) => {
+    if (!validPreference(value)) return;
+    preference = value;
+    window.rustDeskThemePreference = value;
+    apply();
+  };
+
   window.rustDeskSetThemePreference = (value) => {
     if (!validPreference(value)) return;
     preference = value;

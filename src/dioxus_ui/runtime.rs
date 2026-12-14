@@ -132,6 +132,29 @@ pub(crate) fn apply_theme_preference(preference: &str) {
         _ => "system",
     };
     document::eval(&format!("window.rustDeskSetThemePreference?.('{preference}');"));
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    spawn(async move {
+        match crate::ipc::connect(1000, "_cm").await {
+            Ok(mut connection) => {
+                if let Err(error) = connection
+                    .send(&crate::ipc::Data::Theme(format!("preference:{preference}")))
+                    .await
+                {
+                    log::trace!("Failed to notify the connection manager about the theme: {error}");
+                }
+            }
+            Err(error) => log::trace!("Connection manager is unavailable for theme update: {error}"),
+        }
+    });
+}
+
+pub(crate) fn sync_theme_preference(preference: &str) {
+    let preference = match preference {
+        "light" => "light",
+        "dark" => "dark",
+        _ => "system",
+    };
+    document::eval(&format!("window.rustDeskSyncThemePreference?.('{preference}');"));
 }
 
 pub(crate) fn apply_theme_update(theme: &str) {

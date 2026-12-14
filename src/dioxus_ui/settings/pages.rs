@@ -86,6 +86,16 @@ pub(crate) fn SettingsContent(
                 }
             },
             _ => rsx! {
+                SettingsCard { title: "Appearance",
+                    SettingChoice {
+                        label: "Theme",
+                        option_key: OPTION_THEME,
+                        scope: SettingsScope::Local,
+                        values: choices(&[("system", "Follow system"), ("light", "Light theme"), ("dark", "Dark theme")]),
+                        default_value: "system",
+                        on_value_change: move |value: String| super::super::runtime::apply_theme_preference(&value),
+                    }
+                }
                 SettingsCard { title: "Language", super::super::i18n::LanguageSetting {} }
                 SettingsCard { title: "Hardware Codec",
                     SettingToggle { label: "Enable hardware codec", option_key: OPTION_ENABLE_HWCODEC, default_on: true, disabled: !has_hardware_codec,
