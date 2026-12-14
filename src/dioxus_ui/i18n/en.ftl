@@ -279,6 +279,7 @@ long-press-for-right-click = Long press for right-click
 tap-with-two-fingers-to-right-click = Tap with two fingers to right-click
 hold-then-move-to-drag = Hold, then move to drag
 right-click = Right click
+special-keys = Special keys
 use-two-fingers-to-scroll = Use two fingers to scroll
 use-the-keyboard-button-to-type-on-the-remote-device = Use the keyboard button to type on the remote device
 touch-mode = Touch mode

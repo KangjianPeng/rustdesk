@@ -17,6 +17,8 @@ use crate::input::{
 
 #[cfg(target_os = "android")]
 mod connection_dialog;
+#[cfg(target_os = "android")]
+mod keyboard;
 
 #[cfg(target_os = "android")]
 use super::super::android_modal::AndroidModal;
@@ -694,8 +696,6 @@ fn MobileRemotePage() -> Element {
     let mut chat_text = use_signal(String::new);
     #[cfg(target_os = "android")]
     let mut chat_reset = use_signal(|| false);
-    #[cfg(target_os = "android")]
-    let mut keyboard_reset = use_signal(|| false);
     let mut gesture_help = use_signal(|| false);
     let mut actions_open = use_signal(|| false);
     #[cfg(target_os = "android")]
@@ -781,16 +781,12 @@ fn MobileRemotePage() -> Element {
     let chat_input = rsx! { Input { key: "{chat_reset()}", css_class: "min-w-0 flex-1", name: "mobile-remote-chat-text", placeholder: tr("Write a message") } };
     #[cfg(not(target_os = "android"))]
     let chat_input = rsx! { Input { css_class: "min-w-0 flex-1", name: "mobile-remote-chat-text", value: chat_text(), placeholder: tr("Write a message"), oninput: move |event: FormEvent| chat_text.set(event.value()) } };
-    #[cfg(target_os = "android")]
-    let keyboard_input = rsx! { Input { key: "{keyboard_reset()}", css_class: "min-w-0 flex-1", name: "mobile-keyboard-text", placeholder: "Type text for the remote device" } };
     #[cfg(not(target_os = "android"))]
     let keyboard_input = rsx! { Input { css_class: "min-w-0 flex-1", name: "mobile-keyboard-text", value: keyboard_text(), placeholder: "Type text for the remote device", oninput: move |event: FormEvent| keyboard_text.set(event.value()) } };
     #[cfg(target_os = "android")]
     let chat_submit_disabled = false;
     #[cfg(not(target_os = "android"))]
     let chat_submit_disabled = chat_text().trim().is_empty();
-    #[cfg(target_os = "android")]
-    let keyboard_submit_disabled = false;
     #[cfg(not(target_os = "android"))]
     let keyboard_submit_disabled = keyboard_text().is_empty();
 
@@ -1201,26 +1197,33 @@ fn MobileRemotePage() -> Element {
                     }
                 }
             }
-            if keyboard_open() && can_control {
-                MobileRemoteOverlay { id: "android-keyboard-dialog", title: "Keyboard", on_dismiss: move |_| keyboard_open.set(false),
-                    form { class: "mobile-form flex shrink-0 gap-2 border-t border-border bg-card p-2", class: if android { "android-modal-content" } else { "" }, onsubmit: move |event| {
-                        event.prevent_default();
-                        let Some(FormValue::Text(text)) = event.get_first("mobile-keyboard-text") else { return; };
-                        if !text.is_empty() {
-                            if let Some(active) = session.read().as_ref() { active.input_string(&text); }
-                            #[cfg(target_os = "android")]
-                            keyboard_reset.set(!keyboard_reset());
-                            #[cfg(not(target_os = "android"))]
-                            keyboard_text.set(String::new());
-                        }
-                    },
-                        {keyboard_input}
-                        Button { button_type: "submit", disabled: keyboard_submit_disabled, {tr("Send")} }
-                        if !android {
-                            Button { css_class: "mobile-icon-button", variant: ButtonVariant::Ghost, title: "Close", aria_label: "Close", onclick: move |_| keyboard_open.set(false), X { class: "size-4" } }
+            {
+                #[cfg(target_os = "android")]
+                let keyboard = rsx! {
+                    if keyboard_open() && can_control {
+                        keyboard::AndroidRemoteKeyboard { session, on_dismiss: move |_| keyboard_open.set(false) }
+                    }
+                };
+                #[cfg(not(target_os = "android"))]
+                let keyboard = rsx! {
+                    if keyboard_open() && can_control {
+                        MobileRemoteOverlay { id: "android-keyboard-dialog", title: "Keyboard", on_dismiss: move |_| keyboard_open.set(false),
+                            form { class: "mobile-form flex shrink-0 gap-2 border-t border-border bg-card p-2", onsubmit: move |event| {
+                                event.prevent_default();
+                                let Some(FormValue::Text(text)) = event.get_first("mobile-keyboard-text") else { return; };
+                                if !text.is_empty() {
+                                    if let Some(active) = session.read().as_ref() { active.input_string(&text); }
+                                    keyboard_text.set(String::new());
+                                }
+                            },
+                                {keyboard_input}
+                                Button { button_type: "submit", disabled: keyboard_submit_disabled, {tr("Send")} }
+                                Button { css_class: "mobile-icon-button", variant: ButtonVariant::Ghost, title: "Close", aria_label: "Close", onclick: move |_| keyboard_open.set(false), X { class: "size-4" } }
+                            }
                         }
                     }
-                }
+                };
+                keyboard
             }
             {
                 #[cfg(target_os = "android")]

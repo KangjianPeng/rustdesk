@@ -171,6 +171,29 @@ mod tests {
     }
 
     #[test]
+    fn android_keyboard_sends_composed_text_followed_by_a_real_enter_key() {
+        let session = Session::<DioxusHandler>::default();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        *session.sender.write().unwrap() = Some(tx);
+
+        send_mobile_keyboard_input(&session, "中文 @#€", Some("VK_ENTER"));
+        send_mobile_keyboard_input(&session, "", Some("VK_ENTER"));
+
+        let Data::Message(msg) = rx.try_recv().unwrap() else {
+            panic!("expected a text message");
+        };
+        assert_eq!(msg.key_event().seq(), "中文 @#€");
+        for _ in 0..2 {
+            let Data::Message(msg) = rx.try_recv().unwrap() else {
+                panic!("expected a key press message");
+            };
+            assert_eq!(msg.key_event().control_key(), ControlKey::Return);
+            assert!(msg.key_event().press);
+        }
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
     fn trackpad_moves_from_the_cursor_even_when_swiping_in_the_letterbox() {
         let geometry = InputGeometry::from_state(&DioxusUiState {
             width: 1920,
@@ -254,6 +277,20 @@ pub(in crate::dioxus_ui) fn send_positioned_mouse_down(
             modifiers.shift(),
             modifiers.meta(),
         );
+    }
+}
+
+#[cfg(any(target_os = "android", test))]
+pub(in crate::dioxus_ui) fn send_mobile_keyboard_input(
+    session: &Session<DioxusHandler>,
+    text: &str,
+    key: Option<&str>,
+) {
+    if !text.is_empty() {
+        session.input_string(text);
+    }
+    if let Some(key) = key {
+        session.input_key(key, false, true, false, false, false, false);
     }
 }
 

@@ -279,6 +279,7 @@ long-press-for-right-click = 长按以右键单击
 tap-with-two-fingers-to-right-click = 双指轻点以右击
 hold-then-move-to-drag = 按住后移动即可拖动
 right-click = 右键单击
+special-keys = 特殊按键
 use-two-fingers-to-scroll = 使用双指滚动
 use-the-keyboard-button-to-type-on-the-remote-device = 使用键盘按钮在远程设备上输入文字
 touch-mode = 触控模式
