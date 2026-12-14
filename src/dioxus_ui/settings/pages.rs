@@ -174,7 +174,34 @@ fn PasswordSettings() -> Element {
                 if method() != "use-permanent-password" {
                     SettingChoice { label: "One-time password length", option_key: OPTION_TEMPORARY_PASSWORD_LENGTH, values: choices(&[("6", "6"), ("8", "8"), ("10", "10")]), default_value: "6" }
                 }
+                {desktop_permanent_password_setting(&method())}
             }
         }
+    }
+}
+
+fn desktop_permanent_password_setting(_method: &str) -> Element {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if matches!(_method, "use-permanent-password" | "use-both-passwords")
+        && !hbb_common::config::Config::is_disable_change_permanent_password()
+    {
+        return rsx! { super::permanent_password::PermanentPasswordSetting {} };
+    }
+    rsx! {}
+}
+
+#[cfg(all(test, not(any(target_os = "android", target_os = "ios"))))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn security_settings_offer_a_permanent_password_form() {
+        fn fixture() -> Element {
+            desktop_permanent_password_setting("use-both-passwords")
+        }
+        let edits = VirtualDom::new(fixture).rebuild_to_vec().edits;
+        assert!(edits.iter().any(|edit| matches!(edit,
+            dioxus::core::Mutation::CreateTextNode { value, .. } if value == "Set permanent password"
+        )));
     }
 }
