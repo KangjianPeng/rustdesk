@@ -10,12 +10,18 @@ use std::{
     rc::Rc,
     time::{Duration, Instant},
 };
+#[cfg(target_os = "android")]
+use crate::input::{
+    MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_TYPE_DOWN, MOUSE_TYPE_MOVE, MOUSE_TYPE_UP,
+};
 
 #[cfg(target_os = "android")]
 mod connection_dialog;
 
 #[cfg(target_os = "android")]
 use super::super::android_modal::AndroidModal;
+#[cfg(target_os = "android")]
+use super::super::session::send_positioned_mouse_down;
 #[cfg(target_os = "android")]
 use icons::{
     Check, Command, LockKeyhole, MonitorCog, PanelsTopLeft, Phone, Plus, Power, Video, Volume1,
@@ -36,6 +42,8 @@ enum MobileTouchGesture {
     MouseMove,
     #[cfg(target_os = "android")]
     TrackpadMove,
+    #[cfg(target_os = "android")]
+    TrackpadDrag,
     AndroidHold,
     TwoFingerTap,
     Scroll,
@@ -814,7 +822,8 @@ fn MobileRemotePage() -> Element {
                         ul { class: if android { "android-modal-content text-muted-foreground" } else { "space-y-1 text-muted-foreground" },
                             li { {tr(if trackpad { "Tap to click at the pointer" } else { "Tap to click" })} }
                             li { {tr(if trackpad { "Swipe to move the pointer" } else { "Drag to move or select" })} }
-                            li { {tr("Long press for right-click")} }
+                            li { {tr(if trackpad { "Tap with two fingers to right-click" } else { "Long press for right-click" })} }
+                            if trackpad { li { {tr("Hold, then move to drag")} } }
                             li { {tr("Use two fingers to scroll")} }
                             li { {tr("Use the keyboard button to type on the remote device")} }
                         }
@@ -874,6 +883,18 @@ fn MobileRemotePage() -> Element {
                                             Monitor { class: "size-5 shrink-0" }
                                             span { {tr("Switch display")} }
                                             span { class: "android-display-count", "{current_display + 1}/{display_count}" }
+                                        }
+                                    }
+                                    if can_control && !peer_is_android {
+                                        Button { variant: ButtonVariant::Ghost, onclick: move |_| {
+                                            if let Some(active) = session.peek().as_ref().filter(|active| mobile_session_can_control(active)) {
+                                                let geometry = InputGeometry::from_state(&state.ui_state.read());
+                                                send_trackpad_click(active, Default::default(), MOUSE_BUTTON_RIGHT, geometry);
+                                            }
+                                            actions_open.set(false);
+                                        },
+                                            MousePointer2 { class: "size-5 shrink-0" }
+                                            span { {tr("Right click")} }
                                         }
                                     }
                                     Button { variant: ButtonVariant::Ghost, onclick: move |_| { actions_open.set(false); gesture_help.set(true); },
@@ -1541,11 +1562,10 @@ fn touch_centroid(data: &TouchData) -> Option<(f64, f64)> {
 #[cfg(target_os = "android")]
 fn send_trackpad_event(
     session: &Session<DioxusHandler>,
-    data: &TouchData,
+    modifiers: Modifiers,
     mask: i32,
     (x, y): (i32, i32),
 ) {
-    let modifiers = data.modifiers();
     session.send_mouse(
         mask,
         x,
@@ -1558,20 +1578,51 @@ fn send_trackpad_event(
 }
 
 #[cfg(target_os = "android")]
-fn send_trackpad_click(
+fn send_trackpad_button(
     session: &Session<DioxusHandler>,
-    data: &TouchData,
+    modifiers: Modifiers,
     button: i32,
+    event_type: i32,
     geometry: InputGeometry,
 ) {
-    use crate::input::{MOUSE_TYPE_DOWN, MOUSE_TYPE_UP};
     let point = session
         .ui_handler
         .mobile_cursor_position()
         .unwrap_or_else(|| geometry.center_point());
-    session.ui_handler.update_mobile_cursor(point.0, point.1);
-    send_trackpad_event(session, data, button << 3 | MOUSE_TYPE_DOWN, point);
-    send_trackpad_event(session, data, button << 3 | MOUSE_TYPE_UP, point);
+    if event_type == MOUSE_TYPE_DOWN {
+        send_positioned_mouse_down(session, modifiers, button, point);
+    } else {
+        send_trackpad_event(session, modifiers, button << 3 | event_type, point);
+    }
+}
+
+#[cfg(target_os = "android")]
+fn send_trackpad_click(
+    session: &Session<DioxusHandler>,
+    modifiers: Modifiers,
+    button: i32,
+    geometry: InputGeometry,
+) {
+    send_trackpad_button(session, modifiers, button, MOUSE_TYPE_DOWN, geometry);
+    send_trackpad_button(session, modifiers, button, MOUSE_TYPE_UP, geometry);
+}
+
+fn release_mobile_drag(
+    gesture: MobileTouchGesture,
+    data: &TouchData,
+    session: &Session<DioxusHandler>,
+    geometry: InputGeometry,
+) {
+    match gesture {
+        MobileTouchGesture::MouseMove | MobileTouchGesture::AndroidHold => {
+            send_touch_mouse_event(data, 1, 2, session, geometry);
+        }
+        #[cfg(target_os = "android")]
+        MobileTouchGesture::TrackpadDrag => {
+            send_trackpad_button(session, data.modifiers(), MOUSE_BUTTON_LEFT, MOUSE_TYPE_UP, geometry);
+        }
+        _ => {}
+    }
 }
 
 #[component]
@@ -1587,6 +1638,7 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool, show_quality_mon
             status.message.clone(),
         )
     };
+    const LONG_PRESS: Duration = Duration::from_millis(500);
     let gesture = use_hook(|| Rc::new(Cell::new(MobileTouchGesture::Idle)));
     let scroll_center = use_hook(|| Rc::new(Cell::new(None::<(f64, f64)>)));
     let touch_start = use_hook(|| Rc::new(Cell::new(None::<(f64, f64)>)));
@@ -1604,6 +1656,8 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool, show_quality_mon
     let touch_end_origin = touch_start.clone();
     let touch_cancel_origin = touch_start.clone();
     let touch_start_time = gesture_started.clone();
+    #[cfg(target_os = "android")]
+    let touch_move_time = gesture_started.clone();
     let touch_end_time = gesture_started.clone();
     let touch_cancel_time = gesture_started.clone();
     let trackpad = cfg!(target_os = "android") && !touch_mode && !peer_is_android;
@@ -1662,6 +1716,7 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool, show_quality_mon
             },
             oncontextmenu: move |event| {
                 event.prevent_default();
+                #[cfg(not(target_os = "android"))]
                 if let Some(active) = session.read().as_ref() {
                     if mobile_session_can_control(active) {
                         send_mouse_event(&event.data, 1, active, geometry);
@@ -1674,10 +1729,8 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool, show_quality_mon
                 let data = &event.data;
                 if data.touches().len() > 1 {
                     let previous = touch_start_gesture.get();
-                    if matches!(previous, MobileTouchGesture::MouseMove | MobileTouchGesture::AndroidHold) {
-                        if let Some(active) = session.read().as_ref() {
-                            send_touch_mouse_event(data, 1, 2, active, geometry);
-                        }
+                    if let Some(active) = session.peek().as_ref() {
+                        release_mobile_drag(previous, data, active, geometry);
                     }
                     if data.touches().len() == 2
                         && matches!(previous, MobileTouchGesture::Idle | MobileTouchGesture::MouseTap)
@@ -1720,10 +1773,8 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool, show_quality_mon
                         return;
                     }
                     if touch_move_gesture.get() != MobileTouchGesture::Scroll {
-                        if matches!(touch_move_gesture.get(), MobileTouchGesture::MouseMove | MobileTouchGesture::AndroidHold) {
-                            if let Some(active) = session.read().as_ref() {
-                                    send_touch_mouse_event(data, 1, 2, active, geometry);
-                            }
+                        if let Some(active) = session.peek().as_ref() {
+                            release_mobile_drag(touch_move_gesture.get(), data, active, geometry);
                         }
                         touch_move_gesture.set(if data.touches().len() == 2 {
                             MobileTouchGesture::TwoFingerTap
@@ -1748,27 +1799,36 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool, show_quality_mon
                 }
                 match touch_move_gesture.get() {
                     #[cfg(target_os = "android")]
-                    MobileTouchGesture::MouseTap | MobileTouchGesture::TrackpadMove if trackpad => {
+                    MobileTouchGesture::MouseTap
+                    | MobileTouchGesture::TrackpadMove
+                    | MobileTouchGesture::TrackpadDrag if trackpad => {
                         let Some((previous, current)) = touch_move_origin.get().zip(touch_client_point(data)) else { return; };
-                        if touch_move_gesture.get() == MobileTouchGesture::MouseTap
-                            && (current.0 - previous.0).abs().max((current.1 - previous.1).abs()) < 4.0
-                        {
-                            return;
-                        }
-                        touch_move_gesture.set(MobileTouchGesture::TrackpadMove);
-                        touch_move_origin.set(Some(current));
-                        if let Some(active) = session.read().as_ref() {
-                            if mobile_session_can_control(active) {
-                                let cursor = active.ui_handler.mobile_cursor_position();
-                                if let Some((x, y)) = geometry.trackpad_motion(cursor, previous, current) {
-                                    active.ui_handler.update_mobile_cursor(x, y);
-                                    send_trackpad_event(active, data, crate::input::MOUSE_TYPE_MOVE, (x, y));
-                                }
+                        let current_session = session.peek();
+                        let Some(active) = current_session.as_ref() else { return; };
+                        if !mobile_session_can_control(active) { return; }
+                        let modifiers = data.modifiers();
+                        if touch_move_gesture.get() == MobileTouchGesture::MouseTap {
+                            if (current.0 - previous.0).abs().max((current.1 - previous.1).abs()) < 4.0 { return; }
+                            if touch_move_time.get().is_some_and(|started| started.elapsed() >= LONG_PRESS) {
+                                send_trackpad_button(active, modifiers, MOUSE_BUTTON_LEFT, MOUSE_TYPE_DOWN, geometry);
+                                touch_move_gesture.set(MobileTouchGesture::TrackpadDrag);
+                            } else {
+                                touch_move_gesture.set(MobileTouchGesture::TrackpadMove);
                             }
+                        }
+                        touch_move_origin.set(Some(current));
+                        if let Some((x, y)) = geometry.trackpad_motion(active.ui_handler.mobile_cursor_position(), previous, current) {
+                            active.ui_handler.update_mobile_cursor(x, y);
+                            let mask = if touch_move_gesture.get() == MobileTouchGesture::TrackpadDrag {
+                                MOUSE_BUTTON_LEFT << 3 | MOUSE_TYPE_MOVE
+                            } else {
+                                MOUSE_TYPE_MOVE
+                            };
+                            send_trackpad_event(active, modifiers, mask, (x, y));
                         }
                     },
                     #[cfg(target_os = "android")]
-                    MobileTouchGesture::TrackpadMove => {}
+                    MobileTouchGesture::TrackpadMove | MobileTouchGesture::TrackpadDrag => {}
                     MobileTouchGesture::AndroidHold => {
                         if let Some(active) = session.read().as_ref() {
                             if mobile_session_can_control(active) {
@@ -1787,6 +1847,12 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool, show_quality_mon
                             if let Some(active) = session.read().as_ref() {
                                 if mobile_session_can_control(active) {
                                     if start_drag {
+                                        #[cfg(target_os = "android")]
+                                        if let Some((x, y)) = touch_move_origin.get() {
+                                            let point = geometry.client_point(x, y);
+                                            send_positioned_mouse_down(active, data.modifiers(), MOUSE_BUTTON_LEFT, point);
+                                        }
+                                        #[cfg(not(target_os = "android"))]
                                         send_touch_mouse_event(data, 1, 1, active, geometry);
                                     }
                                     send_touch_mouse_event(data, 1, 0, active, geometry);
@@ -1814,11 +1880,11 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool, show_quality_mon
                     match touch_end_gesture.get() {
                         MobileTouchGesture::MouseTap => if let Some(active) = session.read().as_ref() {
                             if mobile_session_can_control(active) {
-                                let held = touch_end_time.get().is_some_and(|started| started.elapsed() >= Duration::from_millis(500));
+                                let held = touch_end_time.get().is_some_and(|started| started.elapsed() >= LONG_PRESS);
                                 let button = if held { 2 } else { 1 };
                                 if trackpad {
                                     #[cfg(target_os = "android")]
-                                    send_trackpad_click(active, data, button, geometry);
+                                    send_trackpad_click(active, data.modifiers(), button, geometry);
                                 } else {
                                     send_touch_mouse_event(data, 0, 0, active, geometry);
                                     send_touch_mouse_event(data, button, 1, active, geometry);
@@ -1826,17 +1892,11 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool, show_quality_mon
                                 }
                             }
                         },
-                        MobileTouchGesture::MouseMove => if let Some(active) = session.read().as_ref() {
-                            send_touch_mouse_event(data, 1, 2, active, geometry);
-                        },
-                        MobileTouchGesture::AndroidHold => if let Some(active) = session.read().as_ref() {
-                            send_touch_mouse_event(data, 1, 2, active, geometry);
-                        },
                         MobileTouchGesture::TwoFingerTap if !touch_mode && !peer_is_android => if let Some(active) = session.read().as_ref() {
                             if mobile_session_can_control(active) {
                                 if trackpad {
                                     #[cfg(target_os = "android")]
-                                    send_trackpad_click(active, data, 2, geometry);
+                                    send_trackpad_click(active, data.modifiers(), MOUSE_BUTTON_RIGHT, geometry);
                                 } else {
                                     send_touch_mouse_event(data, 0, 0, active, geometry);
                                     send_touch_mouse_event(data, 2, 1, active, geometry);
@@ -1844,7 +1904,9 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool, show_quality_mon
                                 }
                             }
                         },
-                        _ => {}
+                        gesture => if let Some(active) = session.peek().as_ref() {
+                            release_mobile_drag(gesture, data, active, geometry);
+                        },
                     }
                     touch_end_gesture.set(MobileTouchGesture::Idle);
                     touch_end_scroll.set(None);
@@ -1860,15 +1922,7 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool, show_quality_mon
             ontouchcancel: move |event| {
                 event.prevent_default();
                 if let Some(active) = session.read().as_ref() {
-                    match touch_cancel_gesture.get() {
-                        MobileTouchGesture::MouseMove => {
-                            send_touch_mouse_event(&event.data, 1, 2, active, geometry);
-                        }
-                        MobileTouchGesture::AndroidHold => {
-                            send_touch_mouse_event(&event.data, 1, 2, active, geometry);
-                        }
-                        _ => {}
-                    }
+                    release_mobile_drag(touch_cancel_gesture.get(), &event.data, active, geometry);
                 }
                 touch_cancel_gesture.set(MobileTouchGesture::Idle);
                 touch_cancel_scroll.set(None);

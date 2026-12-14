@@ -126,7 +126,7 @@ impl InputGeometry {
     }
 
     #[cfg(any(target_os = "android", target_os = "ios"))]
-    fn client_point(self, x: f64, y: f64) -> (i32, i32) {
+    pub(in crate::dioxus_ui) fn client_point(self, x: f64, y: f64) -> (i32, i32) {
         let (x, y) = self.remote_point(x - self.viewport_left, y - self.viewport_top);
         #[cfg(target_os = "android")]
         return (
@@ -141,6 +141,34 @@ impl InputGeometry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::client::Data;
+    use hbb_common::tokio::sync::mpsc;
+
+    #[test]
+    fn android_right_click_positions_the_remote_pointer_before_pressing() {
+        use crate::input::{MOUSE_BUTTON_RIGHT, MOUSE_TYPE_DOWN, MOUSE_TYPE_MOVE};
+
+        let session = Session::<DioxusHandler>::default();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        *session.sender.write().unwrap() = Some(tx);
+
+        send_positioned_mouse_down(
+            &session,
+            Modifiers::empty(),
+            MOUSE_BUTTON_RIGHT,
+            (-320, 180),
+        );
+
+        for mask in [MOUSE_TYPE_MOVE, MOUSE_BUTTON_RIGHT << 3 | MOUSE_TYPE_DOWN] {
+            let Data::Message(msg) = rx.try_recv().unwrap() else {
+                panic!("expected a mouse message");
+            };
+            assert!(msg.has_mouse_event());
+            let mouse = msg.mouse_event();
+            assert_eq!((mouse.mask, mouse.x, mouse.y), (mask, -320, 180));
+        }
+        assert!(rx.try_recv().is_err());
+    }
 
     #[test]
     fn trackpad_moves_from_the_cursor_even_when_swiping_in_the_letterbox() {
@@ -204,6 +232,31 @@ mod tests {
     }
 }
 
+#[cfg(any(target_os = "android", test))]
+pub(in crate::dioxus_ui) fn send_positioned_mouse_down(
+    session: &Session<DioxusHandler>,
+    modifiers: Modifiers,
+    button: i32,
+    (x, y): (i32, i32),
+) {
+    use crate::input::{MOUSE_TYPE_DOWN, MOUSE_TYPE_MOVE};
+
+    #[cfg(target_os = "android")]
+    session.ui_handler.update_mobile_cursor(x, y);
+    // The desktop applies coordinates on moves; button events use its current cursor position.
+    for mask in [MOUSE_TYPE_MOVE, button << 3 | MOUSE_TYPE_DOWN] {
+        session.send_mouse(
+            mask,
+            x,
+            y,
+            modifiers.alt(),
+            modifiers.ctrl(),
+            modifiers.shift(),
+            modifiers.meta(),
+        );
+    }
+}
+
 #[cfg(any(target_os = "android", target_os = "ios"))]
 pub(in crate::dioxus_ui) fn send_mouse_event(
     data: &MouseData,
@@ -213,15 +266,22 @@ pub(in crate::dioxus_ui) fn send_mouse_event(
 ) {
     let point = data.client_coordinates();
     let (x, y) = geometry.client_point(point.x, point.y);
-    #[cfg(target_os = "android")]
-    if event_type == crate::input::MOUSE_TYPE_MOVE {
-        session.ui_handler.update_mobile_cursor(x, y);
-    }
+    let modifiers = data.modifiers();
     let buttons = data
         .trigger_button()
         .map(mouse_button_mask)
         .unwrap_or_else(|| held_button_mask(data.held_buttons()));
-    let modifiers = data.modifiers();
+    #[cfg(target_os = "android")]
+    {
+        use crate::input::{MOUSE_TYPE_DOWN, MOUSE_TYPE_MOVE};
+        if event_type == MOUSE_TYPE_DOWN {
+            send_positioned_mouse_down(session, modifiers, buttons, (x, y));
+            return;
+        }
+        if event_type == MOUSE_TYPE_MOVE {
+            session.ui_handler.update_mobile_cursor(x, y);
+        }
+    }
     session.send_mouse(
         buttons << 3 | event_type,
         x,

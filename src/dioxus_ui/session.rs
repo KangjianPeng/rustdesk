@@ -24,6 +24,8 @@ pub(in crate::dioxus_ui) use frame::FramePacket;
 use frame::FramePipeline;
 #[cfg(any(test, target_os = "android", target_os = "ios"))]
 pub(in crate::dioxus_ui) use input::InputGeometry;
+#[cfg(target_os = "android")]
+pub(in crate::dioxus_ui) use input::send_positioned_mouse_down;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 pub(super) use input::{
     send_keyboard_event, send_mouse_event, send_touch_mouse_event, send_wheel_event,
