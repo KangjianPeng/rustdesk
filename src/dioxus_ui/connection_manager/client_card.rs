@@ -1,14 +1,18 @@
 use super::super::prelude::*;
 use super::backend::{allow_action, push_message, Handler, STATE};
-use crate::ui_cm_interface::{self, Client, InvokeUiCM};
+use crate::{
+    dioxus_ui::common::ChatMessage,
+    ui_cm_interface::{self, Client, InvokeUiCM},
+};
+use dioxus::html::FormValue;
 
 #[component]
 pub(super) fn ClientCard(
     client: ReadSignal<Client>,
-    messages: Vec<String>,
+    messages: Vec<ChatMessage>,
     show_elevation: bool,
 ) -> Element {
-    let mut draft = use_signal(String::new);
+    let mut reset = use_signal(|| false);
     let client = client.read().clone();
     let id = client.id;
     let status = if client.disconnected {
@@ -47,15 +51,30 @@ pub(super) fn ClientCard(
                 }
                 VoiceCallActions { client: client.clone() }
             }
-            if !messages.is_empty() { div { class: "max-h-[200px] overflow-y-auto space-y-2 [&_p]:w-fit [&_p]:rounded-lg [&_p]:bg-muted [&_p]:px-3 [&_p]:py-2 [&_p]:whitespace-pre-wrap", role: "log", for text in messages { p { "{text}" } } } }
+            if !messages.is_empty() {
+                div { class: "flex max-h-[200px] flex-col gap-2 overflow-y-auto", role: "log",
+                    for message in messages {
+                        p {
+                            class: "chat-message",
+                            class: if message.outgoing { "self-end bg-primary text-primary-foreground" } else { "self-start bg-muted" },
+                            "{message.text}"
+                        }
+                    }
+                }
+            }
             if client.authorized && !client.disconnected {
                 form { class: "flex gap-2", onsubmit: move |event| {
                     event.prevent_default();
-                    let text = draft().trim().to_owned();
-                    if !text.is_empty() { ui_cm_interface::send_chat(id, text.clone()); push_message(id, format!("You: {text}")); draft.set(String::new()); }
+                    let Some(FormValue::Text(value)) = event.get_first("message") else { return; };
+                    let text = value.trim().to_owned();
+                    if !text.is_empty() {
+                        ui_cm_interface::send_chat(id, text.clone());
+                        push_message(id, ChatMessage { outgoing: true, text: format!("You: {text}") });
+                        reset.set(!reset());
+                    }
                 },
-                    Input { value: draft(), placeholder: "Message", oninput: move |event: FormEvent| draft.set(event.value()) }
-                    Button { button_type: "submit", disabled: draft().trim().is_empty(), "Send" }
+                    Input { key: "{reset()}", name: "message", placeholder: "Message" }
+                    Button { button_type: "submit", "Send" }
                 }
             }
         }

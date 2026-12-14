@@ -3,7 +3,10 @@ use super::{
     backend::{allow_action, close_manager, push_message, Handler, ManagerState, STATE},
     client_card::VoiceCallActions,
 };
-use crate::ui_cm_interface::{self, Client, InvokeUiCM};
+use crate::{
+    dioxus_ui::common::ChatMessage,
+    ui_cm_interface::{self, Client, InvokeUiCM},
+};
 use base::config::keys::OPTION_APPROVE_MODE;
 use dioxus::{
     desktop::{window, LogicalSize},
@@ -122,7 +125,7 @@ pub(crate) fn Window() -> Element {
                             super::super::remote_block::RemoteBlock { manager_chat: true,
                                 Chat {
                                     client: client.clone(), open: chat_open,
-                                    messages: snapshot.messages.iter().filter(|(id, _)| *id == client.id).map(|(_, text)| text.clone()).collect::<Vec<_>>(),
+                                    messages: snapshot.messages.iter().filter(|(id, _)| *id == client.id).map(|(_, message)| message.clone()).collect::<Vec<_>>(),
                                 }
                             }
                         }
@@ -386,7 +389,7 @@ fn resize_chat(mut open: Signal<bool>, value: bool) {
 }
 
 #[component]
-fn Chat(client: ReadSignal<Client>, open: Signal<bool>, messages: Vec<String>) -> Element {
+fn Chat(client: ReadSignal<Client>, open: Signal<bool>, messages: Vec<ChatMessage>) -> Element {
     let mut draft = use_signal(String::new);
     let mut reset = use_signal(|| false);
     let current = client.read();
@@ -400,7 +403,13 @@ fn Chat(client: ReadSignal<Client>, open: Signal<bool>, messages: Vec<String>) -
             }
             div { role: "log",
                 if messages.is_empty() { p { class: "m-auto text-xs text-muted-foreground", {tr("No messages")} } }
-                for text in messages { p { class: "chat-message self-start bg-card", "{text}" } }
+                for message in messages {
+                    p {
+                        class: "chat-message",
+                        class: if message.outgoing { "self-end bg-primary text-primary-foreground" } else { "self-start bg-card" },
+                        "{message.text}"
+                    }
+                }
             }
             if current.authorized && !current.disconnected {
                 form { onsubmit: move |event| {
@@ -412,7 +421,7 @@ fn Chat(client: ReadSignal<Client>, open: Signal<bool>, messages: Vec<String>) -
                         spawn(async move {
                             if allow_action(id).await {
                                 ui_cm_interface::send_chat(id, text.clone());
-                                push_message(id, format!("{you}: {text}"));
+                                push_message(id, ChatMessage { outgoing: true, text: format!("{you}: {text}") });
                                 if draft() == draft_text {
                                     draft.set(String::new());
                                     reset.set(!reset());

@@ -1,5 +1,6 @@
 use super::super::prelude::*;
 use super::super::session::{ChatMessage, InputGeometry};
+use dioxus::html::FormValue;
 use icons::{
     ArrowLeft, ChevronDown, ChevronRight, ChevronUp, Ellipsis, Hand, Keyboard, MessageSquare,
     MonitorUp, MousePointer2, Send, Smartphone,
@@ -480,10 +481,15 @@ fn MobileChatPage() -> Element {
                 }
                 for active in std::iter::once(active) {
                     div { key: "{active.id}", class: "flex min-h-0 flex-1 flex-col",
-                        div { class: "android-chat-log min-h-0 flex-1 space-y-2 overflow-y-auto", role: "log", aria_live: "polite",
+                        div { class: "android-chat-log min-h-0 flex flex-1 flex-col gap-2 overflow-y-auto", role: "log", aria_live: "polite",
                             if messages.is_empty() { p { class: "text-sm text-muted-foreground", {tr("No messages")} } }
-                            for (index, (_, text)) in messages.iter().enumerate() {
-                                p { key: "mobile-message-{index}", class: "android-message whitespace-pre-wrap text-sm [overflow-wrap:anywhere]", "{text}" }
+                            for (index, (_, message)) in messages.iter().enumerate() {
+                                p {
+                                    key: "mobile-message-{index}",
+                                    class: "android-message whitespace-pre-wrap text-sm [overflow-wrap:anywhere]",
+                                    class: if message.outgoing { "ml-auto bg-primary/10" } else { "mr-auto" },
+                                    "{message.text}"
+                                }
                             }
                         }
                         MobileChatComposer { id: active.id, enabled: active.authorized }
@@ -511,19 +517,20 @@ fn mobile_chat_label(client: &crate::ui_cm_interface::Client) -> &str {
 #[cfg(target_os = "android")]
 #[component]
 fn MobileChatComposer(id: i32, enabled: bool) -> Element {
-    let mut draft = use_signal(String::new);
+    let mut reset = use_signal(|| false);
     rsx! {
         form { class: "mobile-form android-chat-composer flex shrink-0 gap-2", onsubmit: move |event| {
             event.prevent_default();
-            let text = draft().trim().to_owned();
+            let Some(FormValue::Text(value)) = event.get_first("message") else { return; };
+            let text = value.trim().to_owned();
             if enabled && !text.is_empty() && super::super::connection_manager::send_mobile_chat(id, text) {
-                draft.set(String::new());
+                reset.set(!reset());
             }
         },
-            Input { css_class: "min-w-0 flex-1", value: draft(), placeholder: tr("Write a message"), disabled: !enabled, oninput: move |event: FormEvent| draft.set(event.value()) }
+            Input { key: "{reset()}", css_class: "min-w-0 flex-1", name: "message", placeholder: tr("Write a message"), disabled: !enabled }
             Button {
                 css_class: "mobile-icon-button", button_type: "submit", title: "Send", aria_label: "Send",
-                disabled: !enabled || draft().trim().is_empty(),
+                disabled: !enabled,
                 Send { class: "size-5" }
             }
         }
@@ -669,9 +676,15 @@ fn MobileRemotePage() -> Element {
     let session = state.session;
     let mut toolbar_visible = use_signal(|| true);
     let mut keyboard_open = use_signal(|| false);
+    #[cfg(not(target_os = "android"))]
     let mut keyboard_text = use_signal(String::new);
     let mut chat_open = use_signal(|| false);
+    #[cfg(not(target_os = "android"))]
     let mut chat_text = use_signal(String::new);
+    #[cfg(target_os = "android")]
+    let mut chat_reset = use_signal(|| false);
+    #[cfg(target_os = "android")]
+    let mut keyboard_reset = use_signal(|| false);
     let mut gesture_help = use_signal(|| false);
     let mut actions_open = use_signal(|| false);
     #[cfg(target_os = "android")]
@@ -708,6 +721,22 @@ fn MobileRemotePage() -> Element {
     } else {
         "Mouse mode"
     };
+    #[cfg(target_os = "android")]
+    let chat_input = rsx! { Input { key: "{chat_reset()}", css_class: "min-w-0 flex-1", name: "mobile-remote-chat-text", placeholder: tr("Write a message") } };
+    #[cfg(not(target_os = "android"))]
+    let chat_input = rsx! { Input { css_class: "min-w-0 flex-1", name: "mobile-remote-chat-text", value: chat_text(), placeholder: tr("Write a message"), oninput: move |event: FormEvent| chat_text.set(event.value()) } };
+    #[cfg(target_os = "android")]
+    let keyboard_input = rsx! { Input { key: "{keyboard_reset()}", css_class: "min-w-0 flex-1", name: "mobile-keyboard-text", placeholder: "Type text for the remote device" } };
+    #[cfg(not(target_os = "android"))]
+    let keyboard_input = rsx! { Input { css_class: "min-w-0 flex-1", name: "mobile-keyboard-text", value: keyboard_text(), placeholder: "Type text for the remote device", oninput: move |event: FormEvent| keyboard_text.set(event.value()) } };
+    #[cfg(target_os = "android")]
+    let chat_submit_disabled = false;
+    #[cfg(not(target_os = "android"))]
+    let chat_submit_disabled = chat_text().trim().is_empty();
+    #[cfg(target_os = "android")]
+    let keyboard_submit_disabled = false;
+    #[cfg(not(target_os = "android"))]
+    let keyboard_submit_disabled = keyboard_text().is_empty();
 
     let toggle_touch_mode = move |_| {
         let next = !touch_mode();
@@ -839,21 +868,22 @@ fn MobileRemotePage() -> Element {
                             h2 { class: "font-semibold", {tr("Text chat")} }
                             Button { css_class: "mobile-icon-button", variant: ButtonVariant::Ghost, title: "Close", aria_label: "Close", onclick: move |_| chat_open.set(false), X { class: "size-4" } }
                         } }
-                        div { class: "min-h-0 flex-1 space-y-2 overflow-y-auto p-3", class: if android { "android-modal-chat-log" } else { "" }, role: "log", aria_live: "polite",
+                        div { class: "min-h-0 flex flex-1 flex-col gap-2 overflow-y-auto p-3", class: if android { "android-modal-chat-log" } else { "" }, role: "log", aria_live: "polite",
                             if status.chat.is_empty() {
                                 p { class: "text-sm text-muted-foreground", {tr("No messages")} }
                             }
                             for (index, message) in status.chat.iter().enumerate() {
                                 p {
                                     key: "mobile-remote-chat-{index}",
-                                    class: if message.outgoing { "ml-8 rounded-lg bg-primary/10 px-3 py-2 text-right text-sm whitespace-pre-wrap [overflow-wrap:anywhere]" } else { "mr-8 rounded-lg bg-muted px-3 py-2 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]" },
+                                    class: if message.outgoing { "ml-auto max-w-[90%] rounded-lg bg-primary/10 px-3 py-2 text-right text-sm whitespace-pre-wrap [overflow-wrap:anywhere]" } else { "mr-auto max-w-[90%] rounded-lg bg-muted px-3 py-2 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]" },
                                     "{message.text}"
                                 }
                             }
                         }
                         form { class: "mobile-form flex shrink-0 gap-2 border-t border-border p-2", onsubmit: move |event| {
                             event.prevent_default();
-                            let text = chat_text().trim().to_owned();
+                            let Some(FormValue::Text(value)) = event.get_first("mobile-remote-chat-text") else { return; };
+                            let text = value.trim().to_owned();
                             if text.is_empty() { return; }
                             let current = session.peek();
                             let Some(active) = current.as_ref() else { return; };
@@ -865,10 +895,13 @@ fn MobileRemotePage() -> Element {
                                 }
                                 chat.push(ChatMessage { outgoing: true, text });
                             });
+                            #[cfg(target_os = "android")]
+                            chat_reset.set(!chat_reset());
+                            #[cfg(not(target_os = "android"))]
                             chat_text.set(String::new());
                         },
-                            Input { css_class: "min-w-0 flex-1", name: "mobile-remote-chat-text", value: chat_text(), placeholder: tr("Write a message"), oninput: move |event: FormEvent| chat_text.set(event.value()) }
-                            Button { button_type: "submit", disabled: chat_text().trim().is_empty(), {tr("Send")} }
+                            {chat_input}
+                            Button { button_type: "submit", disabled: chat_submit_disabled, {tr("Send")} }
                         }
                     }
                 }
@@ -886,14 +919,17 @@ fn MobileRemotePage() -> Element {
                 MobileRemoteOverlay { id: "android-keyboard-dialog", title: "Keyboard", on_dismiss: move |_| keyboard_open.set(false),
                     form { class: "mobile-form flex shrink-0 gap-2 border-t border-border bg-card p-2", class: if android { "android-modal-content" } else { "" }, onsubmit: move |event| {
                         event.prevent_default();
-                        let text = keyboard_text();
+                        let Some(FormValue::Text(text)) = event.get_first("mobile-keyboard-text") else { return; };
                         if !text.is_empty() {
                             if let Some(active) = session.read().as_ref() { active.input_string(&text); }
+                            #[cfg(target_os = "android")]
+                            keyboard_reset.set(!keyboard_reset());
+                            #[cfg(not(target_os = "android"))]
                             keyboard_text.set(String::new());
                         }
                     },
-                        Input { css_class: "min-w-0 flex-1", name: "mobile-keyboard-text", value: keyboard_text(), placeholder: "Type text for the remote device", oninput: move |event: FormEvent| keyboard_text.set(event.value()) }
-                        Button { button_type: "submit", disabled: keyboard_text().is_empty(), {tr("Send")} }
+                        {keyboard_input}
+                        Button { button_type: "submit", disabled: keyboard_submit_disabled, {tr("Send")} }
                         if !android {
                             Button { css_class: "mobile-icon-button", variant: ButtonVariant::Ghost, title: "Close", aria_label: "Close", onclick: move |_| keyboard_open.set(false), X { class: "size-4" } }
                         }

@@ -1,4 +1,7 @@
-use crate::ui_cm_interface::{self, Client, ConnectionManager, InvokeUiCM};
+use crate::{
+    dioxus_ui::common::ChatMessage,
+    ui_cm_interface::{self, Client, ConnectionManager, InvokeUiCM},
+};
 #[cfg(not(target_os = "android"))]
 use base::config::keys::OPTION_ALLOW_REMOTE_CM_MODIFICATION;
 #[cfg(target_os = "android")]
@@ -12,7 +15,7 @@ use std::{
 #[derive(Clone, Default)]
 pub(in crate::dioxus_ui) struct ManagerState {
     pub(in crate::dioxus_ui) clients: BTreeMap<i32, Client>,
-    pub(in crate::dioxus_ui) messages: VecDeque<(i32, String)>,
+    pub(in crate::dioxus_ui) messages: VecDeque<(i32, ChatMessage)>,
     pub(super) notice: String,
     pub(super) show_elevation: bool,
     pub(super) theme: Option<String>,
@@ -52,12 +55,12 @@ fn notify_service(name: &str, client: &Client) {
     }
 }
 
-pub(super) fn push_message(id: i32, text: String) {
+pub(super) fn push_message(id: i32, message: ChatMessage) {
     STATE.send_modify(|state| {
         if state.messages.len() >= 100 {
             state.messages.pop_front();
         }
-        state.messages.push_back((id, text));
+        state.messages.push_back((id, message));
     });
 }
 
@@ -142,7 +145,13 @@ impl InvokeUiCM for Handler {
         });
     }
     fn new_message(&self, id: i32, text: String) {
-        push_message(id, text);
+        push_message(
+            id,
+            ChatMessage {
+                outgoing: false,
+                text,
+            },
+        );
     }
     fn change_theme(&self, dark: String) {
         let theme = match dark.strip_prefix("preference:") {

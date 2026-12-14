@@ -51,7 +51,7 @@ pub(crate) fn Panel() -> Element {
             for client in snapshot.clients.values() {
                 ClientCard {
                     key: "{client.id}", client: client.clone(),
-                    messages: snapshot.messages.iter().filter(|(id, _)| *id == client.id).map(|(_, text)| text.clone()).collect::<Vec<_>>(),
+                    messages: snapshot.messages.iter().filter(|(id, _)| *id == client.id).map(|(_, message)| message.clone()).collect::<Vec<_>>(),
                     show_elevation: snapshot.show_elevation,
                 }
             }

@@ -1,7 +1,7 @@
 //! Incoming connection manager UI and its IPC bridge.
 
 #[cfg(target_os = "android")]
-use crate::ui_cm_interface;
+use crate::{dioxus_ui::common::ChatMessage, ui_cm_interface};
 
 mod backend;
 mod client_card;
@@ -38,6 +38,12 @@ pub(super) fn send_mobile_chat(id: i32, text: String) -> bool {
         return false;
     }
     ui_cm_interface::send_chat(id, text.clone());
-    backend::push_message(id, format!("You: {text}"));
+    backend::push_message(
+        id,
+        ChatMessage {
+            outgoing: true,
+            text: format!("You: {text}"),
+        },
+    );
     true
 }
