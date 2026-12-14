@@ -3,7 +3,7 @@ const canvas = document.getElementById("remote-desktop");
 if (!canvas) return;
 const events = new AbortController();
 const options = { signal: events.signal, passive: false };
-const release = bindRemoteInput(canvas, options);
+const release = bindRemoteInput(canvas, options, { moveTarget: canvas.parentElement });
 let stopped = false;
 
 const overlay = document.createElement("img");

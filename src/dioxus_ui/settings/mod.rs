@@ -5,6 +5,8 @@ mod fields;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod lock;
 mod pages;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod permanent_password;
 
 pub(crate) use diagnostics::CodecDiagnostics;
 pub(crate) use fields::{SettingChoice, SettingToggle};

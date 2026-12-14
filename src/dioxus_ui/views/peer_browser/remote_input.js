@@ -1,4 +1,4 @@
-function bindRemoteInput(element, options, { getRect = () => element.getBoundingClientRect(), ignoreLetterbox = false } = {}) {
+function bindRemoteInput(element, options, { getRect = () => element.getBoundingClientRect(), ignoreLetterbox = false, moveTarget = element } = {}) {
     const modifiers = e => ({ alt: !!e.altKey, ctrl: !!e.ctrlKey, shift: !!e.shiftKey, meta: !!e.metaKey });
     let buttons = 0, position = { x: 0, y: 0 };
     const keys = new Map();
@@ -29,10 +29,8 @@ function bindRemoteInput(element, options, { getRect = () => element.getBounding
         buttons |= button;
         mouse(button << 3 | 1, e);
     }, options);
-    element.addEventListener("pointermove", e => {
-        const rect = getRect();
-        if (ignoreLetterbox && !buttons && outside(e, rect)) return;
-        updatePosition(e, rect);
+    moveTarget.addEventListener("pointermove", e => {
+        updatePosition(e, getRect());
         mouse(buttons << 3, e);
     }, options);
     element.addEventListener("pointerup", e => {

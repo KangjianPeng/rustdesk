@@ -2,13 +2,21 @@ use super::super::prelude::*;
 use super::super::session::{ChatMessage, InputGeometry};
 use icons::{
     ArrowLeft, ChevronDown, ChevronRight, ChevronUp, Ellipsis, Hand, Keyboard, MessageSquare,
-    MousePointer2, Send, Smartphone,
+    MonitorUp, MousePointer2, Send, Smartphone,
 };
 use std::{
     cell::Cell,
     rc::Rc,
     time::{Duration, Instant},
 };
+
+#[cfg(target_os = "android")]
+mod connection_dialog;
+
+#[cfg(target_os = "android")]
+use super::super::android_modal::AndroidModal;
+#[cfg(target_os = "android")]
+use icons::{Command, LockKeyhole, PanelsTopLeft, Plus};
 
 #[derive(Clone, Copy)]
 struct MobileTab {
@@ -17,21 +25,13 @@ struct MobileTab {
     icon: UiIconName,
 }
 
-const ANDROID_SETTINGS: [(&str, &str, UiIconName); 7] = [
-    ("settings:general", "General", UiIconName::Settings),
-    ("settings:security", "Security", UiIconName::Shield),
-    ("settings:network", "Network", UiIconName::Network),
-    ("settings:display", "Display", UiIconName::Monitor),
-    ("settings:codec", "Codec", UiIconName::Cpu),
-    ("settings:account", "Account", UiIconName::User),
-    ("settings:about", "About", UiIconName::Info),
-];
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum MobileTouchGesture {
     Idle,
     MouseTap,
     MouseMove,
+    #[cfg(target_os = "android")]
+    TrackpadMove,
     AndroidHold,
     TwoFingerTap,
     Scroll,
@@ -53,7 +53,7 @@ pub fn MobileHome() -> Element {
     let current_tab = selected_tab();
     let settings_detail = if android && current_tab == "settings" {
         let page = state.active_page.read();
-        ANDROID_SETTINGS
+        super::SETTINGS_SECTIONS
             .iter()
             .find(|(id, _, _)| *id == page.as_str())
     } else {
@@ -73,18 +73,20 @@ pub fn MobileHome() -> Element {
         "mobile-page"
     };
     rsx! {
-        document::Stylesheet { href: asset!("/assets/mobile.css") }
+        document::Stylesheet { href: asset!("/assets/styles/mobile.css") }
         div {
             class: "mobile-shell flex min-h-0 w-full flex-col overflow-hidden bg-background text-foreground",
-            class: if android && !connected { "mobile-android" } else { "" },
+            class: if android && !connected && settings_detail.is_none() { "mobile-android android-top-level" } else if android && !connected { "mobile-android" } else { "" },
             tabindex: "0",
             onkeydown: move |event: KeyboardEvent| {
                 if event.key() != Key::Escape {
                     return;
                 }
                 if connected {
-                    event.prevent_default();
-                    close_mobile_session(state);
+                    if !android {
+                        event.prevent_default();
+                        close_mobile_session(state);
+                    }
                 } else if settings_detail.is_some() {
                     event.prevent_default();
                     state.active_page.set("home".to_owned());
@@ -93,6 +95,13 @@ pub fn MobileHome() -> Element {
                     selected_tab.set(home_tab.clone());
                 }
             },
+            {
+                #[cfg(target_os = "android")]
+                let connection_dialog = rsx! { connection_dialog::AndroidConnectionDialog {} };
+                #[cfg(not(target_os = "android"))]
+                let connection_dialog = rsx! {};
+                connection_dialog
+            }
             if connected {
                 MobileRemotePage {}
             } else {
@@ -100,7 +109,7 @@ pub fn MobileHome() -> Element {
                     MobileChatPage {}
                 } else {
                     if android {
-                        header { class: "mobile-header android-app-bar",
+                        header { class: "mobile-header android-app-bar", class: if settings_detail.is_some() { "android-settings-detail" } else { "" },
                             div { class: "android-app-bar-inner",
                                 if settings_detail.is_some() {
                                     Button {
@@ -112,7 +121,14 @@ pub fn MobileHome() -> Element {
                                 } else if current_tab == "connection" {
                                     img { class: "android-brand-icon", src: asset!("/res/dioxus/icon.svg"), alt: "" }
                                 }
-                                h1 { class: "truncate", {tr(if current_tab == "connection" { "RustDesk" } else { title })} }
+                                h1 { class: "min-w-0 flex-1 truncate", {tr(if current_tab == "connection" { "RustDesk" } else { title })} }
+                                {
+                                    #[cfg(target_os = "android")]
+                                    let new_connection = if current_tab == "connection" { rsx! { AndroidNewConnection {} } } else { rsx! {} };
+                                    #[cfg(not(target_os = "android"))]
+                                    let new_connection = rsx! {};
+                                    new_connection
+                                }
                             }
                         }
                     } else {
@@ -123,6 +139,7 @@ pub fn MobileHome() -> Element {
                     for page_key in std::iter::once(page_key) {
                         main {
                             key: "{page_key}",
+                            class: if android { "android-main" } else { "" },
                             class: if !android && current_tab == "settings" { "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" } else { "min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain" },
                             match current_tab.as_str() {
                                 "connection" => rsx! { MobileConnectionPage {} },
@@ -134,7 +151,7 @@ pub fn MobileHome() -> Element {
                     }
                 }
                 if settings_detail.is_none() {
-                    nav { class: "mobile-nav grid shrink-0 border-t border-border bg-card", style: "grid-template-columns: repeat({tab_count}, minmax(0, 1fr))", aria_label: tr("Main navigation"),
+                    nav { class: "mobile-nav grid shrink-0 border-t border-border bg-card", style: "--mobile-tab-count: {tab_count}", aria_label: tr("Main navigation"),
                         for tab in tabs.iter().copied() {
                             if android {
                                 button {
@@ -144,14 +161,18 @@ pub fn MobileHome() -> Element {
                                     aria_current: if current_tab == tab.id { "page" } else { "false" },
                                     onclick: move |_| selected_tab.set(tab.id.to_owned()),
                                     span { class: "android-nav-icon", aria_hidden: "true",
-                                        UiIcon { icon: tab.icon }
+                                        match tab.id {
+                                            "chat" => rsx! { MessageSquare { class: "size-5" } },
+                                            "share" => rsx! { MonitorUp { class: "size-5" } },
+                                            _ => rsx! { UiIcon { icon: tab.icon } },
+                                        }
                                     }
                                     span { class: "android-nav-label", {tr(tab.label)} }
                                 }
                             } else {
                                 Button {
                                     key: "mobile-tab-{tab.id}",
-                                    css_class: if current_tab == tab.id { "mobile-nav-button bg-accent text-primary" } else { "mobile-nav-button text-muted-foreground" },
+                                    css_class: if current_tab == tab.id { "mobile-nav-button bg-accent text-accent-foreground" } else { "mobile-nav-button text-muted-foreground" },
                                     variant: ButtonVariant::Ghost,
                                     aria_label: tab.label,
                                     onclick: move |_| {
@@ -179,7 +200,7 @@ fn mobile_tabs(incoming_only: bool, outgoing_only: bool) -> Vec<MobileTab> {
     if !incoming_only {
         tabs.push(MobileTab {
             id: "connection",
-            label: "Connection",
+            label: if cfg!(target_os = "android") { "Devices" } else { "Connection" },
             icon: if cfg!(target_os = "android") {
                 UiIconName::Monitor
             } else {
@@ -190,14 +211,14 @@ fn mobile_tabs(incoming_only: bool, outgoing_only: bool) -> Vec<MobileTab> {
     #[cfg(target_os = "android")]
     if !outgoing_only {
         tabs.push(MobileTab {
-            id: "chat",
-            label: "Chat",
-            icon: UiIconName::Users,
-        });
-        tabs.push(MobileTab {
             id: "share",
             label: "Share screen",
             icon: UiIconName::Monitor,
+        });
+        tabs.push(MobileTab {
+            id: "chat",
+            label: "Chat",
+            icon: UiIconName::Users,
         });
     }
     tabs.push(MobileTab {
@@ -208,6 +229,49 @@ fn mobile_tabs(incoming_only: bool, outgoing_only: bool) -> Vec<MobileTab> {
     tabs
 }
 
+#[cfg(target_os = "android")]
+#[component]
+fn AndroidNewConnection() -> Element {
+    let state = use_context::<super::super::state::AppState>();
+    let mut open = use_signal(|| false);
+    let mut peer_id = state.peer_id;
+    let session_active = state.session.read().is_some();
+    rsx! {
+        Button {
+            css_class: "android-new-connection",
+            title: "New connection", aria_label: "New connection", disabled: session_active,
+            onclick: move |_| open.set(true),
+            Plus { class: "size-5 shrink-0" }
+            span { {tr("New connection")} }
+        }
+        if open() && !session_active {
+            AndroidModal { id: "android-new-connection", title: "New connection", sheet: true, dismiss_on_backdrop: true, on_dismiss: move |_| open.set(false),
+                form { class: "android-modal-content android-connect-form", onsubmit: move |event| {
+                    event.prevent_default();
+                    let id = peer_id();
+                    if !id.trim().is_empty() && state.session.peek().is_none() {
+                        open.set(false);
+                        start_session(state.session, id, (state.password)(), Vec::new(), state.ui_state);
+                    }
+                },
+                    label { r#for: "android-remote-id", {tr("Remote ID")} }
+                    input {
+                        id: "android-remote-id", name: "remote-id", autofocus: true,
+                        autocomplete: "off", autocapitalize: "none", spellcheck: "false",
+                        value: format_remote_id(&peer_id()), placeholder: tr("Enter remote ID"),
+                        oninput: move |event: FormEvent| peer_id.set(format_remote_id(&event.value())),
+                    }
+                    Button {
+                        css_class: "android-connect-button", button_type: "submit", disabled: peer_id().trim().is_empty(),
+                        span { {tr("Connect")} }
+                        ArrowRight { class: "size-5 shrink-0" }
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[component]
 fn MobileConnectionPage() -> Element {
     let state = use_context::<super::super::state::AppState>();
@@ -215,44 +279,19 @@ fn MobileConnectionPage() -> Element {
     let mut password = state.password;
     let mut two_factor_code = state.two_factor_code;
     let status = state.ui_state.read().clone();
-    let mut peers = (state.peer_cards)()
-        .into_iter()
-        .filter(|peer| (state.peer_tab)() != "favorites" || peer.favorite)
-        .collect::<Vec<_>>();
-    sort_peer_cards(&mut peers, &(state.peer_tab)(), &(state.peer_sort)());
     let mut peer_tab = state.peer_tab;
+    let mut peers = (state.peer_cards)();
+    if *peer_tab.read() == "favorites" {
+        peers.retain(|peer| peer.favorite);
+    }
+    sort_peer_cards(&mut peers, &peer_tab.read(), &state.peer_sort.read());
     let android = cfg!(target_os = "android");
+    let session_active = android && state.session.read().is_some();
 
     rsx! {
-        div { class: "mobile-page flex flex-col gap-4",
+        div { class: "mobile-page flex flex-col gap-4", class: if android { "android-devices" } else { "" },
             if android {
-                form { class: "android-connect-form", onsubmit: move |event| {
-                    event.prevent_default();
-                    let id = peer_id();
-                    if !id.trim().is_empty() && state.session.peek().is_none() {
-                        start_session(state.session, id, password(), Vec::new(), state.ui_state);
-                    }
-                },
-                    h2 { class: "android-screen-heading", {tr("Connection")} }
-                    label { r#for: "android-remote-id", {tr("Remote ID")} }
-                    input {
-                        id: "android-remote-id",
-                        name: "remote-id",
-                        autocomplete: "off",
-                        autocapitalize: "none",
-                        spellcheck: "false",
-                        value: format_remote_id(&peer_id()),
-                        placeholder: tr("Enter remote ID"),
-                        oninput: move |event: FormEvent| peer_id.set(format_remote_id(&event.value())),
-                    }
-                    Button {
-                        css_class: "android-connect-button",
-                        button_type: "submit",
-                        disabled: peer_id().trim().is_empty() || state.session.read().is_some(),
-                        ArrowRight { class: "size-5 shrink-0" }
-                        span { {tr("Connect")} }
-                    }
-                }
+                h2 { class: "android-screen-heading", {tr("Devices")} }
             } else {
                 div { class: "flex items-center gap-2",
                     Input {
@@ -272,7 +311,7 @@ fn MobileConnectionPage() -> Element {
                     }
                 }
             }
-            if !status.status.is_empty() || !status.message.is_empty() {
+            if !android && (!status.status.is_empty() || !status.message.is_empty()) {
                 Card { css_class: "mobile-status w-full gap-2 px-4 py-3",
                     if !status.status.is_empty() { p { class: "text-sm font-medium", {tr(&status.status)} } }
                     if !status.message.is_empty() { p { class: "mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]", {tr(&status.message)} } }
@@ -311,7 +350,9 @@ fn MobileConnectionPage() -> Element {
                                 class: "android-peer-segment",
                                 aria_pressed: peer_tab() == id,
                                 onclick: move |_| peer_tab.set(id.to_owned()),
-                                {tr(label)}
+                                if id == "favorites" { Star { class: "size-4 shrink-0" } }
+                                else { History { class: "size-4 shrink-0" } }
+                                span { {tr(label)} }
                             }
                         } else {
                             Button {
@@ -329,12 +370,12 @@ fn MobileConnectionPage() -> Element {
                         p { {tr(if peer_tab() == "favorites" { "No favorites" } else { "No recent sessions" })} }
                     }
                 } else {
-                    div { class: "divide-y divide-border overflow-hidden rounded-lg border border-border bg-card",
+                    div { class: if android { "android-peer-list" } else { "divide-y divide-border overflow-hidden rounded-lg border border-border bg-card" },
                         for peer in peers {
                             {
-                                let id = peer.id.clone();
                                 let name = peer_display_name(&peer);
                                 let subtitle = peer_subtitle(&peer);
+                                let id = peer.id;
                                 let online = peer.online;
                                 let mobile = peer.platform.eq_ignore_ascii_case("android") || peer.platform.eq_ignore_ascii_case("ios");
                                 rsx! {
@@ -342,6 +383,8 @@ fn MobileConnectionPage() -> Element {
                                         key: "mobile-peer-{id}",
                                         r#type: "button",
                                         class: "flex min-h-16 w-full items-center gap-3 px-4 py-2 text-left active:bg-accent",
+                                        class: if android { "android-peer-row" } else { "" },
+                                        disabled: session_active,
                                         onclick: move |_| {
                                             peer_id.set(format_remote_id(&id));
                                             start_session(state.session, id.clone(), String::new(), Vec::new(), state.ui_state);
@@ -414,20 +457,22 @@ fn MobileChatPage() -> Element {
                 }
             }
         }
-        main { class: "mobile-page flex min-h-0 flex-1 flex-col overflow-hidden overscroll-contain",
+        main { class: "android-main mobile-page flex min-h-0 flex-1 flex-col overflow-hidden overscroll-contain",
             if let Some(active) = active {
-                div { class: "mb-3 flex shrink-0 gap-2 overflow-x-auto pb-1",
-                    for client in clients {
-                        {
-                            let id = client.id;
-                            let label = mobile_chat_label(client);
-                            rsx! {
-                                Button {
-                                    key: "mobile-chat-client-{id}",
-                                    css_class: if active_id == Some(id) { "android-chat-client bg-accent text-accent-foreground" } else { "android-chat-client" },
-                                    variant: ButtonVariant::Outline,
-                                    onclick: move |_| selected_id.set(id),
-                                    span { class: "truncate", "{label}" }
+                if clients.clone().count() > 1 {
+                    div { class: "mb-3 flex shrink-0 gap-2 overflow-x-auto pb-1",
+                        for client in clients {
+                            {
+                                let id = client.id;
+                                let label = mobile_chat_label(client);
+                                rsx! {
+                                    Button {
+                                        key: "mobile-chat-client-{id}",
+                                        css_class: if active_id == Some(id) { "android-chat-client bg-accent text-accent-foreground" } else { "android-chat-client" },
+                                        variant: ButtonVariant::Outline,
+                                        onclick: move |_| selected_id.set(id),
+                                        span { class: "truncate", "{label}" }
+                                    }
                                 }
                             }
                         }
@@ -497,28 +542,33 @@ fn MobileSharePage() -> Element {
     let mut state = use_context::<super::super::state::AppState>();
     rsx! {
         div { class: "mobile-page flex flex-col gap-4",
-            section { class: "android-device-section",
-                h2 { class: "android-screen-heading", {tr("Your Device")} }
-                div { class: "android-credential",
-                    div { class: "min-w-0 flex-1",
-                        p { class: "text-xs text-muted-foreground", {tr("ID")} }
-                        p { class: "android-credential-value", "{(state.local_device_id)()}" }
-                    }
-                    Button { css_class: "mobile-icon-button", variant: ButtonVariant::Ghost, title: "Copy ID", aria_label: "Copy ID", onclick: move |_| copy_text_to_clipboard((state.local_device_id)()), Copy { class: "size-4" } }
+            section { class: "android-share",
+                div { class: "android-share-heading",
+                    span { class: "android-device-icon", aria_hidden: "true", MonitorUp { class: "size-5" } }
+                    h2 { class: "android-screen-heading", {tr("Your Device")} }
                 }
-                div { class: "android-credential",
-                    div { class: "min-w-0 flex-1",
-                        p { class: "text-xs text-muted-foreground", {tr("One-time Password")} }
-                        p { class: "android-credential-value", "{(state.temporary_password)()}" }
+                div { class: "android-device-section",
+                    div { class: "android-credential",
+                        div { class: "min-w-0 flex-1",
+                            p { class: "text-xs text-muted-foreground", {tr("ID")} }
+                            p { class: "android-credential-value", "{(state.local_device_id)()}" }
+                        }
+                        Button { css_class: "mobile-icon-button", variant: ButtonVariant::Ghost, title: "Copy ID", aria_label: "Copy ID", onclick: move |_| copy_text_to_clipboard((state.local_device_id)()), Copy { class: "size-4" } }
                     }
-                    Button { css_class: "mobile-icon-button", variant: ButtonVariant::Ghost, title: "Refresh", aria_label: "Refresh", onclick: move |_| {
-                        crate::ui_interface::update_temporary_password();
-                        state.temporary_password.set(crate::ui_interface::temporary_password());
-                    }, RefreshCw { class: "size-4" } }
-                    Button { css_class: "mobile-icon-button", variant: ButtonVariant::Ghost, title: "Copy password", aria_label: "Copy password", onclick: move |_| copy_text_to_clipboard((state.temporary_password)()), Copy { class: "size-4" } }
+                    div { class: "android-credential",
+                        div { class: "min-w-0 flex-1",
+                            p { class: "text-xs text-muted-foreground", {tr("One-time Password")} }
+                            p { class: "android-credential-value", "{(state.temporary_password)()}" }
+                        }
+                        Button { css_class: "mobile-icon-button", variant: ButtonVariant::Ghost, title: "Refresh", aria_label: "Refresh", onclick: move |_| {
+                            crate::ui_interface::update_temporary_password();
+                            state.temporary_password.set(crate::ui_interface::temporary_password());
+                        }, RefreshCw { class: "size-4" } }
+                        Button { css_class: "mobile-icon-button", variant: ButtonVariant::Ghost, title: "Copy password", aria_label: "Copy password", onclick: move |_| copy_text_to_clipboard((state.temporary_password)()), Copy { class: "size-4" } }
+                    }
                 }
+                div { class: "android-service-status", ServiceStatus { status: (state.service_status)() } }
             }
-            div { class: "android-service-status", ServiceStatus { status: (state.service_status)() } }
             div { class: "mobile-incoming", super::super::connection_manager::Panel {} }
         }
     }
@@ -547,16 +597,20 @@ fn AndroidSettingsPage(page: Option<&'static str>) -> Element {
             }
         } else {
             nav { class: "mobile-page android-settings-index", aria_label: tr("Settings sections"),
-                for (page, label, icon) in ANDROID_SETTINGS {
-                    if page != "settings:account" || show_account {
-                        button {
-                            key: "android-setting-{page}",
-                            r#type: "button",
-                            class: "android-setting-row",
-                            onclick: move |_| active_page.set(page.to_owned()),
-                            span { class: "android-device-icon", aria_hidden: "true", UiIcon { icon } }
-                            span { class: "min-w-0 flex-1 [overflow-wrap:anywhere]", {tr(label)} }
-                            ChevronRight { class: "size-4 shrink-0 text-muted-foreground" }
+                for (key, section) in [("connection", &super::SETTINGS_SECTIONS[..3]), ("app", &super::SETTINGS_SECTIONS[3..])] {
+                    div { key: "{key}", class: "android-settings-group",
+                        for (page, label, icon) in section.iter().copied() {
+                            if page != "settings:account" || show_account {
+                                button {
+                                    key: "android-setting-{page}",
+                                    r#type: "button",
+                                    class: "android-setting-row",
+                                    onclick: move |_| active_page.set(page.to_owned()),
+                                    span { class: "android-device-icon", aria_hidden: "true", UiIcon { icon } }
+                                    span { class: "min-w-0 flex-1 [overflow-wrap:anywhere]", {tr(label)} }
+                                    ChevronRight { class: "size-4 shrink-0 text-muted-foreground" }
+                                }
+                            }
                         }
                     }
                 }
@@ -569,31 +623,23 @@ fn AndroidSettingsPage(page: Option<&'static str>) -> Element {
 fn MobileSettingsPage() -> Element {
     let state = use_context::<super::super::state::AppState>();
     let mut active_page = state.active_page;
-    let mut effect_active_page = state.active_page;
     use_effect(move || {
-        if !effect_active_page.peek().starts_with("settings:") {
-            effect_active_page.set("settings:general".to_owned());
+        if !active_page.peek().starts_with("settings:") {
+            active_page.set("settings:general".to_owned());
         }
     });
-    let mut tabs = vec![
-        ("settings:general", "General"),
-        ("settings:security", "Security"),
-        ("settings:network", "Network"),
-        ("settings:codec", "Codec"),
-        ("settings:display", "Display"),
-        ("settings:about", "About"),
-    ];
-    if !hbb_common::config::is_disable_account() {
-        tabs.push(("settings:account", "Account"));
-    }
+    let show_account = !hbb_common::config::is_disable_account();
+    let tabs = super::SETTINGS_SECTIONS.iter().copied().filter(|(page, _, _)| {
+        *page != "settings:account" || show_account
+    });
     rsx! {
         div { class: "flex min-h-0 flex-1 flex-col",
             nav { class: "mobile-settings-tabs border-b border-border bg-card", aria_label: tr("Settings sections"),
                 div { class: "mobile-page flex gap-1",
-                    for (page, label) in tabs.iter().copied() {
+                    for (page, label, _) in tabs {
                         Button {
                             key: "mobile-setting-tab-{page}",
-                            css_class: if active_page() == page { "shrink-0 bg-accent text-primary" } else { "shrink-0 text-muted-foreground" },
+                            css_class: if active_page() == page { "shrink-0 bg-accent text-accent-foreground" } else { "shrink-0 text-muted-foreground" },
                             variant: ButtonVariant::Ghost,
                             onclick: move |_| active_page.set(page.to_owned()),
                             {tr(label)}
@@ -628,6 +674,8 @@ fn MobileRemotePage() -> Element {
     let mut chat_text = use_signal(String::new);
     let mut gesture_help = use_signal(|| false);
     let mut actions_open = use_signal(|| false);
+    #[cfg(target_os = "android")]
+    let mut confirm_disconnect = use_signal(|| false);
     let session_info = session.read();
     let peer_is_android = session_info.as_ref().is_some_and(|active| {
         active
@@ -653,26 +701,122 @@ fn MobileRemotePage() -> Element {
         .is_some_and(mobile_session_can_control);
     let display_count = status.displays.len();
     let current_display = status.current_display;
+    let android = cfg!(target_os = "android");
+    let trackpad = android && !touch_mode() && !peer_is_android;
+    let mode_label = if touch_mode() {
+        "Touch mode"
+    } else {
+        "Mouse mode"
+    };
+
+    let toggle_touch_mode = move |_| {
+        let next = !touch_mode();
+        touch_mode.set(next);
+        crate::ui_interface::set_local_option(OPTION_TOUCH_MODE.to_owned(), if next { "Y" } else { "N" }.to_owned());
+    };
 
     rsx! {
         div { class: "relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[#090a0b]",
+            class: if android { "android-remote" } else { "" },
+            onkeydown: move |event| {
+                #[cfg(target_os = "android")]
+                if event.key() == Key::Escape {
+                    event.prevent_default();
+                    confirm_disconnect.set(true);
+                }
+                #[cfg(not(target_os = "android"))]
+                let _ = event;
+            },
             main { class: "relative flex min-h-0 flex-1 items-center justify-center overflow-hidden",
                 class: if !toolbar_visible() { "mobile-toolbar-collapsed" } else { "" },
                 MobileRemoteSurface { touch_mode: touch_mode(), peer_is_android }
                 if gesture_help() {
-                    aside { class: "mobile-overlay z-20 overflow-y-auto overscroll-contain rounded-xl border border-border bg-card p-4 text-sm text-card-foreground shadow-lg",
-                        h2 { class: "mb-2 font-semibold", {tr("Touch gestures")} }
-                        ul { class: "space-y-1 text-muted-foreground",
-                            li { {tr("Tap to click")} }
-                            li { {tr("Drag to move or select")} }
+                    MobileRemoteOverlay { id: "android-gesture-dialog", title: "Touch gestures", legacy_aside: true, on_dismiss: move |_| gesture_help.set(false),
+                        legacy_class: "mobile-overlay z-20 overflow-y-auto overscroll-contain rounded-xl border border-border bg-card p-4 text-sm text-card-foreground shadow-lg",
+                        if !android { h2 { class: "mb-2 font-semibold", {tr("Touch gestures")} } }
+                        ul { class: if android { "android-modal-content text-muted-foreground" } else { "space-y-1 text-muted-foreground" },
+                            li { {tr(if trackpad { "Tap to click at the pointer" } else { "Tap to click" })} }
+                            li { {tr(if trackpad { "Swipe to move the pointer" } else { "Drag to move or select" })} }
                             li { {tr("Long press for right-click")} }
                             li { {tr("Use two fingers to scroll")} }
                             li { {tr("Use the keyboard button to type on the remote device")} }
                         }
                     }
                 }
-                if actions_open() {
-                    div { class: "mobile-overlay mobile-actions z-30 grid grid-cols-2 gap-2 overflow-y-auto overscroll-contain rounded-xl border border-border bg-card p-3 text-card-foreground shadow-lg",
+                {
+                    #[cfg(target_os = "android")]
+                    let actions = if actions_open() {
+                        rsx! {
+                            AndroidModal { id: "android-actions-dialog", title: "More actions", sheet: true, dismiss_on_backdrop: true, on_dismiss: move |_| actions_open.set(false),
+                                div { class: "android-session-actions",
+                                    Button { variant: ButtonVariant::Ghost, onclick: move |_| { actions_open.set(false); chat_open.set(true); },
+                                        MessageSquare { class: "size-5 shrink-0" }
+                                        span { {tr("Text chat")} }
+                                    }
+                                    if display_count > 1 {
+                                        Button { variant: ButtonVariant::Ghost,
+                                            onclick: move |_| if let Some(active) = session.read().as_ref() {
+                                                active.switch_display((current_display + 1).rem_euclid(display_count as i32));
+                                            },
+                                            Monitor { class: "size-5 shrink-0" }
+                                            span { {tr("Switch display")} }
+                                            span { class: "android-display-count", "{current_display + 1}/{display_count}" }
+                                        }
+                                    }
+                                    Button { variant: ButtonVariant::Ghost, onclick: move |_| { actions_open.set(false); gesture_help.set(true); },
+                                        CircleHelp { class: "size-5 shrink-0" }
+                                        span { {tr("Touch gestures")} }
+                                    }
+                                    if peer_is_android && can_control {
+                                        Button { variant: ButtonVariant::Ghost, onclick: move |_| {
+                                            if let Some(active) = session.read().as_ref() { send_mobile_apps(active.clone()); }
+                                            actions_open.set(false);
+                                        },
+                                            PanelsTopLeft { class: "size-5 shrink-0" }
+                                            span { {tr("Apps")} }
+                                        }
+                                    }
+                                    if can_control {
+                                        Button { variant: ButtonVariant::Ghost, onclick: move |_| {
+                                            if let Some(active) = session.read().as_ref() { active.ctrl_alt_del(); }
+                                            actions_open.set(false);
+                                        },
+                                            Command { class: "size-5 shrink-0" }
+                                            span { {tr("Insert Ctrl + Alt + Del")} }
+                                        }
+                                        Button { variant: ButtonVariant::Ghost, onclick: move |_| {
+                                            if let Some(active) = session.read().as_ref() { active.lock_screen(); }
+                                            actions_open.set(false);
+                                        },
+                                            LockKeyhole { class: "size-5 shrink-0" }
+                                            span { {tr("Insert Lock")} }
+                                        }
+                                    }
+                                    Button { variant: ButtonVariant::Ghost, disabled: display_count == 0, onclick: move |_| {
+                                        if let Some(active) = session.read().as_ref() { active.refresh_video(current_display); }
+                                        actions_open.set(false);
+                                    },
+                                        RefreshCw { class: "size-5 shrink-0" }
+                                        span { {tr("Refresh")} }
+                                    }
+                                    Button { css_class: "android-session-end text-destructive hover:text-destructive", variant: ButtonVariant::Ghost, onclick: move |_| {
+                                        actions_open.set(false);
+                                        confirm_disconnect.set(true);
+                                    },
+                                        X { class: "size-5 shrink-0" }
+                                        span { {tr("Disconnect")} }
+                                    }
+                                }
+                            }
+                        }
+                    } else { rsx! {} };
+                    #[cfg(not(target_os = "android"))]
+                    let actions = rsx! {};
+                    actions
+                }
+                if !android && actions_open() {
+                    MobileRemoteOverlay { id: "android-actions-dialog", title: "More actions", content_class: "android-modal-content mobile-actions", on_dismiss: move |_| actions_open.set(false),
+                        legacy_class: "mobile-overlay mobile-actions z-30 grid grid-cols-2 gap-2 overflow-y-auto overscroll-contain rounded-xl border border-border bg-card p-3 text-card-foreground shadow-lg",
                         Button { variant: ButtonVariant::Outline, disabled: !can_control, onclick: move |_| {
                             if let Some(active) = session.read().as_ref() { active.ctrl_alt_del(); }
                             actions_open.set(false);
@@ -685,16 +829,17 @@ fn MobileRemotePage() -> Element {
                             if let Some(active) = session.read().as_ref() { active.refresh_video(current_display); }
                             actions_open.set(false);
                         }, {tr("Refresh")} }
-                        Button { variant: ButtonVariant::Ghost, onclick: move |_| actions_open.set(false), {tr("Close")} }
+                        if !android { Button { variant: ButtonVariant::Ghost, onclick: move |_| actions_open.set(false), {tr("Close")} } }
                     }
                 }
                 if chat_open() {
-                    aside { class: "mobile-overlay mobile-chat-overlay z-40 flex min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-xl",
-                        div { class: "flex shrink-0 items-center justify-between gap-2 border-b border-border px-3",
+                    MobileRemoteOverlay { id: "android-chat-dialog", title: "Text chat", legacy_aside: true, on_dismiss: move |_| chat_open.set(false),
+                        legacy_class: "mobile-overlay mobile-chat-overlay z-40 flex min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-xl",
+                        if !android { div { class: "flex shrink-0 items-center justify-between gap-2 border-b border-border px-3",
                             h2 { class: "font-semibold", {tr("Text chat")} }
                             Button { css_class: "mobile-icon-button", variant: ButtonVariant::Ghost, title: "Close", aria_label: "Close", onclick: move |_| chat_open.set(false), X { class: "size-4" } }
-                        }
-                        div { class: "min-h-0 flex-1 space-y-2 overflow-y-auto p-3", role: "log", aria_live: "polite",
+                        } }
+                        div { class: "min-h-0 flex-1 space-y-2 overflow-y-auto p-3", class: if android { "android-modal-chat-log" } else { "" }, role: "log", aria_live: "polite",
                             if status.chat.is_empty() {
                                 p { class: "text-sm text-muted-foreground", {tr("No messages")} }
                             }
@@ -738,22 +883,88 @@ fn MobileRemotePage() -> Element {
                 }
             }
             if keyboard_open() && can_control {
-                form { class: "mobile-form flex shrink-0 gap-2 border-t border-border bg-card p-2", onsubmit: move |event| {
-                    event.prevent_default();
-                    let text = keyboard_text();
-                    if !text.is_empty() {
-                        if let Some(active) = session.read().as_ref() { active.input_string(&text); }
-                        keyboard_text.set(String::new());
+                MobileRemoteOverlay { id: "android-keyboard-dialog", title: "Keyboard", on_dismiss: move |_| keyboard_open.set(false),
+                    form { class: "mobile-form flex shrink-0 gap-2 border-t border-border bg-card p-2", class: if android { "android-modal-content" } else { "" }, onsubmit: move |event| {
+                        event.prevent_default();
+                        let text = keyboard_text();
+                        if !text.is_empty() {
+                            if let Some(active) = session.read().as_ref() { active.input_string(&text); }
+                            keyboard_text.set(String::new());
+                        }
+                    },
+                        Input { css_class: "min-w-0 flex-1", name: "mobile-keyboard-text", value: keyboard_text(), placeholder: "Type text for the remote device", oninput: move |event: FormEvent| keyboard_text.set(event.value()) }
+                        Button { button_type: "submit", disabled: keyboard_text().is_empty(), {tr("Send")} }
+                        if !android {
+                            Button { css_class: "mobile-icon-button", variant: ButtonVariant::Ghost, title: "Close", aria_label: "Close", onclick: move |_| keyboard_open.set(false), X { class: "size-4" } }
+                        }
                     }
-                },
-                    Input { css_class: "min-w-0 flex-1", name: "mobile-keyboard-text", value: keyboard_text(), placeholder: "Type text for the remote device", oninput: move |event: FormEvent| keyboard_text.set(event.value()) }
-                    Button { button_type: "submit", disabled: keyboard_text().is_empty(), {tr("Send")} }
-                    Button { css_class: "mobile-icon-button", variant: ButtonVariant::Ghost, title: "Close", aria_label: "Close", onclick: move |_| keyboard_open.set(false), X { class: "size-4" } }
                 }
             }
-            if toolbar_visible() {
+            {
+                #[cfg(target_os = "android")]
+                let confirmation = rsx! {
+                    if confirm_disconnect() {
+                        AndroidModal { id: "android-disconnect-dialog", title: "Disconnect", dismiss_on_backdrop: true, on_dismiss: move |_| confirm_disconnect.set(false),
+                            div { class: "android-modal-content",
+                                p { class: "text-muted-foreground", {tr("End this remote session?")} }
+                                div { class: "android-modal-footer",
+                                    Button { variant: ButtonVariant::Outline, onclick: move |_| confirm_disconnect.set(false), {tr("Cancel")} }
+                                    Button { variant: ButtonVariant::Destructive, onclick: move |_| close_mobile_session(state), {tr("Disconnect")} }
+                                }
+                            }
+                        }
+                    }
+                };
+                #[cfg(not(target_os = "android"))]
+                let confirmation = rsx! {};
+                confirmation
+            }
+            if toolbar_visible() && android {
+                nav { class: "android-remote-toolbar", aria_label: tr("Remote controls"),
+                    if peer_is_android && can_control {
+                        Button { css_class: "android-remote-tool", variant: ButtonVariant::Ghost, title: "Back", aria_label: "Back",
+                            onclick: move |_| if let Some(active) = session.read().as_ref() { send_mobile_back(active); },
+                            ArrowLeft { class: "size-5" }
+                            span { {tr("Back")} }
+                        }
+                        Button { css_class: "android-remote-tool", variant: ButtonVariant::Ghost, title: "Home", aria_label: "Home",
+                            onclick: move |_| if let Some(active) = session.read().as_ref() { send_mobile_home(active); },
+                            House { class: "size-5" }
+                            span { {tr("Home")} }
+                        }
+                    }
+                    if can_control {
+                        Button { css_class: "android-remote-tool", variant: ButtonVariant::Ghost, title: "Keyboard", aria_label: "Keyboard",
+                            onclick: move |_| keyboard_open.set(true),
+                            Keyboard { class: "size-5" }
+                            span { {tr("Keyboard")} }
+                        }
+                        if !peer_is_android {
+                            Button { css_class: "android-remote-tool bg-accent text-accent-foreground", variant: ButtonVariant::Ghost, title: mode_label, aria_label: mode_label,
+                                onclick: toggle_touch_mode,
+                                if touch_mode() { Hand { class: "size-5" } } else { MousePointer2 { class: "size-5" } }
+                                span { {tr(mode_label)} }
+                            }
+                        }
+                    }
+                    Button { css_class: "android-remote-tool", variant: ButtonVariant::Ghost, title: "More actions", aria_label: "More actions",
+                        onclick: move |_| actions_open.set(true),
+                        Ellipsis { class: "size-5" }
+                        span { {tr("More")} }
+                    }
+                    Button { css_class: "mobile-icon-button android-hide-toolbar", variant: ButtonVariant::Ghost, title: "Hide Toolbar", aria_label: "Hide Toolbar",
+                        onclick: move |_| toolbar_visible.set(false),
+                        ChevronDown { class: "size-5" }
+                    }
+                }
+            } else if toolbar_visible() {
                 nav { class: "mobile-toolbar flex shrink-0 items-center gap-1 border-t border-border bg-card", aria_label: tr("Remote controls"),
-                    Button { css_class: "mobile-icon-button text-destructive", variant: ButtonVariant::Ghost, title: "Disconnect", aria_label: "Disconnect", onclick: move |_| close_mobile_session(state), X { class: "size-5" } }
+                    Button { css_class: "mobile-icon-button text-destructive hover:bg-destructive/10 hover:text-destructive", variant: ButtonVariant::Ghost, title: "Disconnect", aria_label: "Disconnect", onclick: move |_| {
+                        #[cfg(target_os = "android")]
+                        confirm_disconnect.set(true);
+                        #[cfg(not(target_os = "android"))]
+                        close_mobile_session(state);
+                    }, X { class: "size-5" } }
                     div { class: "mobile-toolbar-scroll flex min-w-0 flex-1 items-center gap-1 overflow-x-auto",
                         Button { css_class: if chat_open() { "mobile-icon-button bg-accent" } else { "mobile-icon-button" }, variant: ButtonVariant::Ghost, title: "Text chat", aria_label: "Text chat", onclick: move |_| { actions_open.set(false); gesture_help.set(false); chat_open.set(!chat_open()); }, MessageSquare { class: "size-5" } }
                         if can_control {
@@ -789,12 +1000,9 @@ fn MobileRemotePage() -> Element {
                             Button {
                                 css_class: if touch_mode() { "mobile-icon-button bg-accent" } else { "mobile-icon-button" },
                                 variant: ButtonVariant::Ghost,
-                                title: if touch_mode() { "Touch mode" } else { "Mouse mode" },
-                                onclick: move |_| {
-                                    let next = !touch_mode();
-                                    touch_mode.set(next);
-                                    crate::ui_interface::set_local_option(OPTION_TOUCH_MODE.to_owned(), if next { "Y" } else { "N" }.to_owned());
-                                },
+                                title: mode_label,
+                                aria_label: mode_label,
+                                onclick: toggle_touch_mode,
                                 if touch_mode() { Hand { class: "size-5" } } else { MousePointer2 { class: "size-5" } }
                             }
                         }
@@ -817,6 +1025,38 @@ fn MobileRemotePage() -> Element {
                     Button { css_class: "mobile-icon-button", variant: ButtonVariant::Ghost, title: "Hide Toolbar", aria_label: "Hide Toolbar", onclick: move |_| toolbar_visible.set(false), ChevronDown { class: "size-5" } }
                 }
             }
+        }
+    }
+}
+
+#[component]
+fn MobileRemoteOverlay(
+    #[allow(unused_variables)] id: &'static str,
+    #[props(into)] #[allow(unused_variables)] title: String,
+    #[props(default)] #[allow(unused_variables)] content_class: &'static str,
+    #[props(default)] #[allow(unused_variables)] legacy_aside: bool,
+    #[props(default)] #[allow(unused_variables)] legacy_class: &'static str,
+    #[allow(unused_variables)] on_dismiss: EventHandler<()>,
+    children: Element,
+) -> Element {
+    #[cfg(target_os = "android")]
+    return rsx! {
+        AndroidModal { id, title, sheet: true, dismiss_on_backdrop: true, on_dismiss,
+            if content_class.is_empty() {
+                {children}
+            } else {
+                div { class: content_class, {children} }
+            }
+        }
+    };
+    #[cfg(not(target_os = "android"))]
+    {
+        if legacy_aside {
+            rsx! { aside { class: legacy_class, {children} } }
+        } else if legacy_class.is_empty() {
+            children
+        } else {
+            rsx! { div { class: legacy_class, {children} } }
         }
     }
 }
@@ -928,6 +1168,42 @@ fn touch_centroid(data: &TouchData) -> Option<(f64, f64)> {
     Some((x / count, y / count))
 }
 
+#[cfg(target_os = "android")]
+fn send_trackpad_event(
+    session: &Session<DioxusHandler>,
+    data: &TouchData,
+    mask: i32,
+    (x, y): (i32, i32),
+) {
+    let modifiers = data.modifiers();
+    session.send_mouse(
+        mask,
+        x,
+        y,
+        modifiers.alt(),
+        modifiers.ctrl(),
+        modifiers.shift(),
+        modifiers.meta(),
+    );
+}
+
+#[cfg(target_os = "android")]
+fn send_trackpad_click(
+    session: &Session<DioxusHandler>,
+    data: &TouchData,
+    button: i32,
+    geometry: InputGeometry,
+) {
+    use crate::input::{MOUSE_TYPE_DOWN, MOUSE_TYPE_UP};
+    let point = session
+        .ui_handler
+        .mobile_cursor_position()
+        .unwrap_or_else(|| geometry.center_point());
+    session.ui_handler.update_mobile_cursor(point.0, point.1);
+    send_trackpad_event(session, data, button << 3 | MOUSE_TYPE_DOWN, point);
+    send_trackpad_event(session, data, button << 3 | MOUSE_TYPE_UP, point);
+}
+
 #[component]
 fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool) -> Element {
     let state = use_context::<super::super::state::AppState>();
@@ -959,6 +1235,7 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool) -> Element {
     let touch_start_time = gesture_started.clone();
     let touch_end_time = gesture_started.clone();
     let touch_cancel_time = gesture_started.clone();
+    let trackpad = cfg!(target_os = "android") && !touch_mode && !peer_is_android;
 
     if frame_data_uri.is_empty() {
         return rsx! {
@@ -970,14 +1247,16 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool) -> Element {
     }
 
     rsx! {
-        img {
-            class: "m-auto block h-auto max-h-full w-auto max-w-full bg-[#090a0b] object-contain [touch-action:none] [user-select:none]",
-            src: "{frame_data_uri}",
-            width: "{geometry.width}",
-            height: "{geometry.height}",
-            alt: "Remote desktop",
+        div {
+            class: "relative h-full w-full overflow-hidden touch-none select-none",
             tabindex: "0",
             onmounted: move |event| async move {
+                #[cfg(target_os = "android")]
+                if !peer_is_android {
+                    if let Some(active) = session.peek().as_ref() {
+                        super::super::session::request_mobile_cursor(active);
+                    }
+                }
                 if let Ok(rect) = event.get_client_rect().await {
                     update_ui_state(ui_state, |state| {
                         state.viewport_left = rect.origin.x;
@@ -1097,6 +1376,28 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool) -> Element {
                     return;
                 }
                 match touch_move_gesture.get() {
+                    #[cfg(target_os = "android")]
+                    MobileTouchGesture::MouseTap | MobileTouchGesture::TrackpadMove if trackpad => {
+                        let Some((previous, current)) = touch_move_origin.get().zip(touch_client_point(data)) else { return; };
+                        if touch_move_gesture.get() == MobileTouchGesture::MouseTap
+                            && (current.0 - previous.0).abs().max((current.1 - previous.1).abs()) < 4.0
+                        {
+                            return;
+                        }
+                        touch_move_gesture.set(MobileTouchGesture::TrackpadMove);
+                        touch_move_origin.set(Some(current));
+                        if let Some(active) = session.read().as_ref() {
+                            if mobile_session_can_control(active) {
+                                let cursor = active.ui_handler.mobile_cursor_position();
+                                if let Some((x, y)) = geometry.trackpad_motion(cursor, previous, current) {
+                                    active.ui_handler.update_mobile_cursor(x, y);
+                                    send_trackpad_event(active, data, crate::input::MOUSE_TYPE_MOVE, (x, y));
+                                }
+                            }
+                        }
+                    },
+                    #[cfg(target_os = "android")]
+                    MobileTouchGesture::TrackpadMove => {}
                     MobileTouchGesture::AndroidHold => {
                         if let Some(active) = session.read().as_ref() {
                             if mobile_session_can_control(active) {
@@ -1142,14 +1443,16 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool) -> Element {
                     match touch_end_gesture.get() {
                         MobileTouchGesture::MouseTap => if let Some(active) = session.read().as_ref() {
                             if mobile_session_can_control(active) {
-                                // A tap may start outside the image's rendered origin. Send a
-                                // coordinate-only move before the click so the remote cursor is
-                                // positioned at the touch location in both modes.
-                                send_touch_mouse_event(data, 0, 0, active, geometry);
                                 let held = touch_end_time.get().is_some_and(|started| started.elapsed() >= Duration::from_millis(500));
                                 let button = if held { 2 } else { 1 };
-                                send_touch_mouse_event(data, button, 1, active, geometry);
-                                send_touch_mouse_event(data, button, 2, active, geometry);
+                                if trackpad {
+                                    #[cfg(target_os = "android")]
+                                    send_trackpad_click(active, data, button, geometry);
+                                } else {
+                                    send_touch_mouse_event(data, 0, 0, active, geometry);
+                                    send_touch_mouse_event(data, button, 1, active, geometry);
+                                    send_touch_mouse_event(data, button, 2, active, geometry);
+                                }
                             }
                         },
                         MobileTouchGesture::MouseMove => if let Some(active) = session.read().as_ref() {
@@ -1160,9 +1463,14 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool) -> Element {
                         },
                         MobileTouchGesture::TwoFingerTap if !touch_mode && !peer_is_android => if let Some(active) = session.read().as_ref() {
                             if mobile_session_can_control(active) {
-                                send_touch_mouse_event(data, 0, 0, active, geometry);
-                                send_touch_mouse_event(data, 2, 1, active, geometry);
-                                send_touch_mouse_event(data, 2, 2, active, geometry);
+                                if trackpad {
+                                    #[cfg(target_os = "android")]
+                                    send_trackpad_click(active, data, 2, geometry);
+                                } else {
+                                    send_touch_mouse_event(data, 0, 0, active, geometry);
+                                    send_touch_mouse_event(data, 2, 1, active, geometry);
+                                    send_touch_mouse_event(data, 2, 2, active, geometry);
+                                }
                             }
                         },
                         _ => {}
@@ -1196,8 +1504,28 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool) -> Element {
                 touch_cancel_origin.set(None);
                 touch_cancel_time.set(None);
             },
+            img {
+                class: "pointer-events-none absolute inset-0 block h-full w-full object-contain",
+                src: "{frame_data_uri}",
+                alt: "Remote desktop",
+            }
+            {mobile_cursor_overlay(geometry, ui_state, session)}
         }
     }
+}
+
+fn mobile_cursor_overlay(
+    _geometry: InputGeometry,
+    _ui_state: SyncSignal<DioxusUiState>,
+    _session: Signal<Option<Session<DioxusHandler>>>,
+) -> Element {
+    #[cfg(target_os = "android")]
+    if let Some(active) = _session.read().as_ref() {
+        let status = _ui_state.read();
+        let display = status.displays.get(status.current_display.max(0) as usize);
+        return active.ui_handler.mobile_cursor(_geometry, display);
+    }
+    rsx! {}
 }
 
 fn close_mobile_session(mut state: super::super::state::AppState) {
@@ -1206,6 +1534,13 @@ fn close_mobile_session(mut state: super::super::state::AppState) {
     }
     set_current_session(None);
     state.session.set(None);
+    #[cfg(target_os = "android")]
+    {
+        state.password.set(String::new());
+        state.two_factor_code.set(String::new());
+        update_ui_state(state.ui_state, |ui| *ui = DioxusUiState::default());
+    }
+    #[cfg(not(target_os = "android"))]
     update_ui_state(state.ui_state, |ui| {
         ui.connected = false;
         ui.status = "Disconnected".to_owned();

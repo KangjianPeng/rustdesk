@@ -41,6 +41,8 @@ pub(in crate::dioxus_ui) struct InputGeometry {
     viewport_left: f64,
     #[cfg(any(target_os = "android", target_os = "ios"))]
     viewport_top: f64,
+    #[cfg(any(target_os = "android", test))]
+    display_origin: (i32, i32),
 }
 
 impl InputGeometry {
@@ -54,25 +56,151 @@ impl InputGeometry {
             viewport_left: state.viewport_left,
             #[cfg(any(target_os = "android", target_os = "ios"))]
             viewport_top: state.viewport_top,
+            #[cfg(any(target_os = "android", test))]
+            display_origin: state
+                .displays
+                .get(state.current_display.max(0) as usize)
+                .map_or((0, 0), |display| (display.x, display.y)),
         }
     }
 
+    pub(super) fn video_rect(self) -> (f64, f64, f64, f64) {
+        let width = self.width.max(1) as f64;
+        let height = self.height.max(1) as f64;
+        let scale = if self.viewport_width > 0.0 && self.viewport_height > 0.0 {
+            (self.viewport_width / width).min(self.viewport_height / height)
+        } else {
+            return (0.0, 0.0, width, height);
+        };
+        let (width, height) = (width * scale, height * scale);
+        (
+            (self.viewport_width - width) / 2.0,
+            (self.viewport_height - height) / 2.0,
+            width,
+            height,
+        )
+    }
+
     pub(in crate::dioxus_ui) fn remote_point(self, x: f64, y: f64) -> (i32, i32) {
-        let scale_x = if self.viewport_width > 1.0 && self.width > 0 {
-            self.width as f64 / self.viewport_width
-        } else {
-            1.0
-        };
-        let scale_y = if self.viewport_height > 1.0 && self.height > 0 {
-            self.height as f64 / self.viewport_height
-        } else {
-            1.0
-        };
-        let x = (x * scale_x).round();
-        let y = (y * scale_y).round();
+        let (left, top, width, height) = self.video_rect();
+        let x = ((x - left) * self.width as f64 / width).round();
+        let y = ((y - top) * self.height as f64 / height).round();
         let max_x = self.width.saturating_sub(1).max(0) as f64;
         let max_y = self.height.saturating_sub(1).max(0) as f64;
         (x.clamp(0.0, max_x) as i32, y.clamp(0.0, max_y) as i32)
+    }
+
+    #[cfg(any(target_os = "android", test))]
+    pub(in crate::dioxus_ui) fn trackpad_motion(
+        self,
+        cursor: Option<(i32, i32)>,
+        previous: (f64, f64),
+        current: (f64, f64),
+    ) -> Option<(i32, i32)> {
+        let (_, _, width, height) = self.video_rect();
+        let scale_x = f64::from(self.width) / width;
+        let scale_y = f64::from(self.height) / height;
+        let dx = ((current.0 * scale_x).round() - (previous.0 * scale_x).round()) as i32;
+        let dy = ((current.1 * scale_y).round() - (previous.1 * scale_y).round()) as i32;
+        if dx == 0 && dy == 0 {
+            return None;
+        }
+
+        let (left, top) = self.display_origin;
+        let (x, y) = cursor.unwrap_or_else(|| self.center_point());
+        let (x, y) = (x.saturating_sub(left), y.saturating_sub(top));
+        let max_x = self.width.saturating_sub(1).max(0);
+        let max_y = self.height.saturating_sub(1).max(0);
+        let x = x.clamp(0, max_x).saturating_add(dx).clamp(0, max_x);
+        let y = y.clamp(0, max_y).saturating_add(dy).clamp(0, max_y);
+        let target = (left.saturating_add(x), top.saturating_add(y));
+        (Some(target) != cursor).then_some(target)
+    }
+
+    #[cfg(any(target_os = "android", test))]
+    pub(in crate::dioxus_ui) fn center_point(self) -> (i32, i32) {
+        (
+            self.display_origin.0.saturating_add(self.width.max(1) / 2),
+            self.display_origin.1.saturating_add(self.height.max(1) / 2),
+        )
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    fn client_point(self, x: f64, y: f64) -> (i32, i32) {
+        let (x, y) = self.remote_point(x - self.viewport_left, y - self.viewport_top);
+        #[cfg(target_os = "android")]
+        return (
+            x.saturating_add(self.display_origin.0),
+            y.saturating_add(self.display_origin.1),
+        );
+        #[cfg(target_os = "ios")]
+        return (x, y);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trackpad_moves_from_the_cursor_even_when_swiping_in_the_letterbox() {
+        let geometry = InputGeometry::from_state(&DioxusUiState {
+            width: 1920,
+            height: 1080,
+            viewport_width: 960.0,
+            viewport_height: 900.0,
+            displays: vec![DisplayInfo {
+                x: -1920,
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let cursor = Some((-1200, 400));
+        assert_eq!(
+            geometry.trackpad_motion(cursor, (100.0, 40.0), (100.0, 40.0)),
+            None
+        );
+        assert_eq!(
+            geometry.trackpad_motion(cursor, (100.0, 40.0), (130.0, 55.0)),
+            Some((-1140, 430))
+        );
+        assert_eq!(
+            geometry.trackpad_motion(cursor, (600.0, 800.0), (630.0, 815.0)),
+            Some((-1140, 430))
+        );
+    }
+
+    #[test]
+    fn trackpad_can_reverse_immediately_at_the_display_edge() {
+        let geometry = InputGeometry::from_state(&DioxusUiState {
+            width: 100,
+            height: 100,
+            viewport_width: 100.0,
+            viewport_height: 100.0,
+            ..Default::default()
+        });
+        let edge = geometry.trackpad_motion(Some((90, 50)), (25.0, 10.0), (55.0, 10.0));
+        assert_eq!(edge, Some((99, 50)));
+        assert_eq!(
+            geometry.trackpad_motion(edge, (55.0, 10.0), (50.0, 10.0)),
+            Some((94, 50))
+        );
+    }
+
+    #[test]
+    fn first_trackpad_motion_starts_at_the_remote_display_center() {
+        let geometry = InputGeometry::from_state(&DioxusUiState {
+            width: 100,
+            height: 80,
+            viewport_width: 200.0,
+            viewport_height: 160.0,
+            ..Default::default()
+        });
+        assert_eq!(geometry.center_point(), (50, 40));
+        assert_eq!(
+            geometry.trackpad_motion(None, (10.0, 20.0), (14.0, 20.0)),
+            Some((52, 40))
+        );
     }
 }
 
@@ -83,8 +211,12 @@ pub(in crate::dioxus_ui) fn send_mouse_event(
     session: &Session<DioxusHandler>,
     geometry: InputGeometry,
 ) {
-    let point = data.element_coordinates();
-    let (x, y) = geometry.remote_point(point.x, point.y);
+    let point = data.client_coordinates();
+    let (x, y) = geometry.client_point(point.x, point.y);
+    #[cfg(target_os = "android")]
+    if event_type == crate::input::MOUSE_TYPE_MOVE {
+        session.ui_handler.update_mobile_cursor(x, y);
+    }
     let buttons = data
         .trigger_button()
         .map(mouse_button_mask)
@@ -109,10 +241,7 @@ fn touch_point(data: &TouchData, geometry: InputGeometry) -> Option<(i32, i32)> 
         .next()
         .or_else(|| data.touches().into_iter().next())?;
     let client = point.client_coordinates();
-    Some(geometry.remote_point(
-        client.x - geometry.viewport_left,
-        client.y - geometry.viewport_top,
-    ))
+    Some(geometry.client_point(client.x, client.y))
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -126,6 +255,10 @@ pub(in crate::dioxus_ui) fn send_touch_mouse_event(
     let Some((x, y)) = touch_point(data, geometry) else {
         return;
     };
+    #[cfg(target_os = "android")]
+    if event_type == crate::input::MOUSE_TYPE_MOVE {
+        session.ui_handler.update_mobile_cursor(x, y);
+    }
     let modifiers = data.modifiers();
     session.send_mouse(
         button << 3 | event_type,

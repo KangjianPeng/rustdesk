@@ -15,13 +15,11 @@ pub(super) use hbb_common::{
 #[cfg(any(target_os = "android", target_os = "ios"))]
 pub(super) use icons::CircleHelp;
 pub(super) use icons::{
-    ArrowRight, BookUser, Copy, Cpu, History, House, Info, Monitor, Network, Printer, Radar,
-    RefreshCw, Settings, Shield, Star, User, Users, X,
+    ArrowRight, BookUser, Copy, Cpu, History, House, Info, Monitor, Network, Radar, RefreshCw,
+    Settings, Shield, Star, User, Users, X,
 };
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-pub(super) use icons::{Ellipsis, Frown, LayoutGrid, List, Minus, Rows3, Search, Square, StarOff};
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-pub(super) use registry::ui::select::SelectValue;
+pub(super) use icons::{Ellipsis, LayoutGrid, List, Minus, Rows3, Search, Square, StarOff};
 pub(super) use registry::ui::{
     button::{Button as RustUiButton, ButtonSize, ButtonVariant},
     card::Card as RustUiCard,

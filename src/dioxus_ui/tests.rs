@@ -29,6 +29,21 @@ fn remote_point_scales_to_the_remote_frame() {
 }
 
 #[test]
+fn letterbox_motion_maps_to_the_nearest_remote_edge() {
+    let state = DioxusUiState {
+        width: 1_920,
+        height: 1_080,
+        viewport_width: 960.0,
+        viewport_height: 900.0,
+        ..Default::default()
+    };
+    let geometry = InputGeometry::from_state(&state);
+    assert_eq!(geometry.remote_point(240.0, 130.0), (480, 0));
+    assert_eq!(geometry.remote_point(720.0, 850.0), (1440, 1079));
+    assert_eq!(geometry.remote_point(480.0, 450.0), (960, 540));
+}
+
+#[test]
 fn numeric_remote_ids_are_grouped_and_normalized_for_connection() {
     assert_eq!(format_remote_id("123456789"), "123 456 789");
     assert_eq!(format_remote_id("123456/r"), "123 456/r");

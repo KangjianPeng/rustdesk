@@ -2,6 +2,8 @@
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod chrome;
+#[cfg(any(target_os = "android", test))]
+mod android_modal;
 mod common;
 mod components;
 pub(crate) mod connection_manager;

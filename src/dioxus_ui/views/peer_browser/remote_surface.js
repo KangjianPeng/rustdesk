@@ -10,7 +10,7 @@ const videoRect = () => {
 };
 const events = new AbortController();
 const options = { signal: events.signal, passive: false };
-const release = bindRemoteInput(surface, options, { getRect: videoRect, ignoreLetterbox: true });
+const release = bindRemoteInput(surface, options, { getRect: videoRect, ignoreLetterbox: true, moveTarget: surface.parentElement });
 let stopped = false;
 
 const overlay = document.createElement("img");

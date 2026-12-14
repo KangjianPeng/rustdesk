@@ -1,7 +1,7 @@
 use super::prelude::*;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod browser_input;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg(not(target_os = "ios"))]
 mod cursor;
 mod frame;
 #[cfg(any(test, target_os = "android", target_os = "ios"))]
@@ -14,6 +14,8 @@ pub(in crate::dioxus_ui) use remote_state::RemoteUiState;
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub(in crate::dioxus_ui) use browser_input::{send_browser_input, BrowserInput};
+#[cfg(target_os = "android")]
+pub(in crate::dioxus_ui) use cursor::request_mobile_cursor;
 #[cfg(test)]
 pub(crate) use frame::encode_frame;
 #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -31,7 +33,7 @@ pub(super) use input::{
 pub(crate) struct DioxusHandler {
     state: Option<SyncSignal<DioxusUiState>>,
     frames: Option<Arc<FramePipeline>>,
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(not(target_os = "ios"))]
     pub(in crate::dioxus_ui) cursors: Arc<Mutex<cursor::RemoteCursorState>>,
 }
 
@@ -75,7 +77,7 @@ impl DioxusHandler {
         Self {
             state: Some(state),
             frames,
-            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            #[cfg(not(target_os = "ios"))]
             cursors: Default::default(),
         }
     }
@@ -130,24 +132,27 @@ impl DioxusHandler {
 
 impl InvokeUiSession for DioxusHandler {
     fn set_cursor_data(&self, _cd: CursorData) {
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        {
-            self.cursors.lock().unwrap().store(_cd);
-        }
+        #[cfg(not(target_os = "ios"))]
+        self.cursors.lock().unwrap().store(_cd);
+        // On Android the overlay renders with the session view, including between video frames.
+        #[cfg(target_os = "android")]
+        self.update(|_| {});
     }
 
     fn set_cursor_id(&self, _id: String) {
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        {
-            self.cursors.lock().unwrap().select(&_id);
-        }
+        #[cfg(not(target_os = "ios"))]
+        self.cursors.lock().unwrap().select(&_id);
+        #[cfg(target_os = "android")]
+        self.update(|_| {});
     }
 
     fn set_cursor_position(&self, _cp: CursorPosition) {
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        #[cfg(not(target_os = "ios"))]
         {
             self.cursors.lock().unwrap().position = Some((_cp.x, _cp.y));
         }
+        #[cfg(target_os = "android")]
+        self.update(|_| {});
     }
 
     fn set_display(&self, _x: i32, _y: i32, w: i32, h: i32, _cursor_embedded: bool, _scale: f64) {
@@ -163,6 +168,12 @@ impl InvokeUiSession for DioxusHandler {
             // The local viewport may not resize when the remote display changes.
             state.width = display.width;
             state.height = display.height;
+            #[cfg(target_os = "android")]
+            if let Some(info) = state.displays.get_mut(display.display.max(0) as usize) {
+                info.x = display.x;
+                info.y = display.y;
+                info.cursor_embedded = display.cursor_embedded;
+            }
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             {
                 Arc::make_mut(&mut state.remote).resolutions =
