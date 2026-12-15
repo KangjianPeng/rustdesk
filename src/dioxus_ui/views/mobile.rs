@@ -1633,14 +1633,61 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool, show_quality_mon
     let state = use_context::<super::super::state::AppState>();
     let session = state.session;
     let ui_state = state.ui_state;
-    let (geometry, frame_data_uri, quality_message) = {
+    let (geometry, frame_data_uri) = {
         let status = ui_state.read();
         (
             InputGeometry::from_state(&status),
             status.frame_data_uri.clone(),
-            status.message.clone(),
         )
     };
+    #[cfg(target_os = "android")]
+    let quality_monitor = {
+        let status = ui_state.read();
+        if show_quality_monitor {
+            let quality = &status.quality;
+            let fps = quality
+                .fps
+                .get(&(status.current_display.max(0) as usize))
+                .map(i32::to_string)
+                .unwrap_or_else(|| "—".to_owned());
+            let speed = if quality.speed.is_empty() {
+                "—"
+            } else {
+                &quality.speed
+            };
+            let codec = if quality.codec.is_empty() {
+                "—"
+            } else {
+                &quality.codec
+            };
+            let chroma = if quality.chroma.is_empty() {
+                "—"
+            } else {
+                &quality.chroma
+            };
+            let delay = quality
+                .delay
+                .map_or_else(|| "—".to_owned(), |value| format!("{value} ms"));
+            let bitrate = quality
+                .bitrate
+                .map_or_else(|| "—".to_owned(), |value| format!("{value} kb/s"));
+            rsx! {
+                aside { class: "pointer-events-none absolute right-3 top-3 z-10 max-w-[calc(100%-24px)] rounded-xl border border-border/70 bg-card/90 px-3 py-2 text-xs leading-5 text-foreground shadow-md [overflow-wrap:anywhere]", aria_label: tr("Quality monitor"), role: "status",
+                    if !quality.connection.is_empty() {
+                        p { class: "font-semibold", "{quality.connection}" }
+                    }
+                    p { "{status.width} × {status.height} · {fps} FPS" }
+                    p { "{codec} · {chroma}" }
+                    p { "{tr(\"Speed\")}: {speed} · {tr(\"Delay\")}: {delay}" }
+                    p { "{tr(\"Target bitrate\")}: {bitrate}" }
+                }
+            }
+        } else {
+            rsx! {}
+        }
+    };
+    #[cfg(not(target_os = "android"))]
+    let quality_monitor = rsx! {};
     const LONG_PRESS: Duration = Duration::from_millis(500);
     let gesture = use_hook(|| Rc::new(Cell::new(MobileTouchGesture::Idle)));
     let scroll_center = use_hook(|| Rc::new(Cell::new(None::<(f64, f64)>)));
@@ -1937,9 +1984,7 @@ fn MobileRemoteSurface(touch_mode: bool, peer_is_android: bool, show_quality_mon
                 src: "{frame_data_uri}",
                 alt: "Remote desktop",
             }
-            if show_quality_monitor && quality_message.ends_with(" FPS") {
-                aside { class: "pointer-events-none absolute right-3 top-3 z-10 rounded-lg border border-border/70 bg-card/90 px-3 py-1.5 text-xs font-medium tabular-nums text-foreground shadow-md", aria_label: tr("Quality monitor"), role: "status", "{quality_message}" }
-            }
+            {quality_monitor}
             {mobile_cursor_overlay(geometry, ui_state, session)}
         }
     }

@@ -214,6 +214,7 @@ impl InvokeUiSession for DioxusHandler {
                 state.voice_call.clear();
                 state.recording = false;
                 Arc::make_mut(&mut state.remote_permissions).clear();
+                state.quality = Default::default();
             }
         });
     }
@@ -261,10 +262,30 @@ impl InvokeUiSession for DioxusHandler {
     }
 
     fn update_quality_status(&self, status: QualityStatus) {
-        #[cfg(any(target_os = "android", target_os = "ios"))]
+        #[cfg(target_os = "ios")]
         if let Some(fps) = status.fps.values().next() {
             self.update(|state| state.message = format!("{fps} FPS"));
         }
+        #[cfg(target_os = "android")]
+        self.update(|state| {
+            let quality = &mut state.quality;
+            if let Some(value) = status.speed {
+                quality.speed = value;
+            }
+            quality.fps.extend(status.fps);
+            if let Some(value) = status.delay {
+                quality.delay = Some(value);
+            }
+            if let Some(value) = status.target_bitrate {
+                quality.bitrate = Some(value);
+            }
+            if let Some(value) = status.codec_format {
+                quality.codec = format!("{value:?}");
+            }
+            if let Some(value) = status.chroma {
+                quality.chroma = value;
+            }
+        });
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         self.update(|state| {
             let remote = Arc::make_mut(&mut state.remote);
@@ -297,6 +318,10 @@ impl InvokeUiSession for DioxusHandler {
             );
             #[cfg(any(target_os = "android", target_os = "ios"))]
             {
+                #[cfg(target_os = "android")]
+                {
+                    state.quality.connection = connection.clone();
+                }
                 state.message = connection;
             }
             #[cfg(not(any(target_os = "android", target_os = "ios")))]

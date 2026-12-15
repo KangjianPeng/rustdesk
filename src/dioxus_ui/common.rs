@@ -20,6 +20,18 @@ pub(super) struct ChatMessage {
     pub(super) text: String,
 }
 
+#[cfg(target_os = "android")]
+#[derive(Clone, Default)]
+pub(super) struct AndroidQualityState {
+    pub(super) connection: String,
+    pub(super) speed: String,
+    pub(super) fps: std::collections::HashMap<usize, i32>,
+    pub(super) delay: Option<i32>,
+    pub(super) bitrate: Option<i32>,
+    pub(super) codec: String,
+    pub(super) chroma: String,
+}
+
 #[derive(Clone, Default)]
 pub(super) struct DioxusUiState {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -52,6 +64,8 @@ pub(super) struct DioxusUiState {
     pub(super) recording: bool,
     #[cfg(target_os = "android")]
     pub(super) fingerprint: String,
+    #[cfg(target_os = "android")]
+    pub(super) quality: AndroidQualityState,
     pub(super) displays: Vec<DisplayInfo>,
     #[cfg(target_os = "android")]
     pub(super) resolutions: Vec<Resolution>,
