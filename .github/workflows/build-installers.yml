@@ -112,7 +112,7 @@ jobs:
             libdav1d-dev libdrm-dev libegl-dev libgles2-mesa-dev libgstreamer1.0-dev \
             libgstreamer-plugins-base1.0-dev libgtk-3-dev libopus-dev libpulse-dev \
             libseccomp-dev libssl-dev libunwind-dev libva-dev libvdpau-dev libvpx-dev \
-            libwebkit2gtk-4.0-dev libxcb-randr0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libwebkit2gtk-4.1-dev libxcb-randr0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
             libxdo-dev libxfixes-dev libyuv-dev meson ninja-build pkg-config
 
       - name: Install Rust toolchain
