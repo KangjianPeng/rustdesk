@@ -174,7 +174,7 @@ Version: %s
 Architecture: %s
 Maintainer: rustdesk <info@rustdesk.com>
 Homepage: https://rustdesk.com
-Depends: libgtk-3-0t64 | libgtk-3-0, libdav1d7, libwebkit2gtk-4.1-0, libxcb-randr0, libxdo3 | libxdo4, libxfixes3, libxcb-shape0, libxcb-xfixes0, libasound2t64 | libasound2, libsystemd0, curl, libva2, libva-drm2, libva-x11-2, libgstreamer-plugins-base1.0-0%s
+Depends: libgtk-3-0t64 | libgtk-3-0, libdav1d7 | libdav1d5, libwebkit2gtk-4.1-0 | libwebkit2gtk-4.0-37, libxcb-randr0, libxdo3 | libxdo4, libxfixes3, libxcb-shape0, libxcb-xfixes0, libasound2t64 | libasound2, libsystemd0, curl, libva2, libva-drm2, libva-x11-2, libgstreamer-plugins-base1.0-0%s
 Recommends: libayatana-appindicator3-1
 Description: A remote control software.
 
