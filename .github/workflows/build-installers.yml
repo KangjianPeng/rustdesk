@@ -96,6 +96,7 @@ jobs:
     env:
       CARGO_BUILD_JOBS: 2
       DEB_ARCH: arm64
+      SYSTEM_DEPS_DAV1D_BUILD_INTERNAL: always
     steps:
       - name: Checkout source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
